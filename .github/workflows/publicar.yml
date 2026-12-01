@@ -1,0 +1,58 @@
+# Publica uma versão nova do VJesus: ao enviar uma tag "vX.Y.Z" para o GitHub, gera o pacote no Windows
+# (scripts/gerar-pacote.ps1: portátil .zip, instalador .msi e instalador .exe) e cria a release com eles.
+# O VJesus procura atualizações em releases/latest e baixa o VJesus-Instalador.exe, então a versão nova
+# aparece para todo mundo assim que esta release é publicada.
+# O texto da release vem de notas-versao/vX.Y.Z.md (se não existir, fica só o título).
+name: Publicar versão
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Instalar a interface
+        working-directory: ui
+        run: npm ci
+
+      - name: Testes antes de publicar
+        run: dotnet test tests/VJApp.Tests/VJApp.Tests.csproj -c Release
+
+      - name: Gerar o pacote
+        shell: pwsh
+        run: |
+          $versao = '${{ github.ref_name }}'.TrimStart('v')
+          ./scripts/gerar-pacote.ps1 -Versao $versao
+
+      - name: Criar a release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $versao = $tag.TrimStart('v')
+          $notas = "notas-versao/$tag.md"
+          if (-not (Test-Path $notas)) { Set-Content $notas "VJesus $versao" -Encoding utf8 }
+          gh release create $tag --title "VJesus $versao" --notes-file $notas --latest `
+            artifacts/VJesus-Instalador.exe `
+            artifacts/VJesus-Portatil.zip `
+            "artifacts/VJesus-v$versao-instalador.msi"
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao criar a release' }
