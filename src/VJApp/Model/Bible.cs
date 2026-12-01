@@ -113,15 +113,11 @@ sealed class BibleStore
 
     public void SaveSettings()
     {
-        Directory.CreateDirectory(Dir);
-        File.WriteAllText(SettingsPath, JsonSerializer.Serialize(Settings, new JsonSerializerOptions { WriteIndented = true }));
+        SafeFile.WriteAllText(SettingsPath, JsonSerializer.Serialize(Settings, new JsonSerializerOptions { WriteIndented = true }));
     }
 
-    static T? Load<T>(string path)
-    {
-        try { return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path), JsonOpts) : default; }
-        catch { return default; }
-    }
+    static T? Load<T>(string path) where T : class =>
+        SafeFile.Load(path, t => JsonSerializer.Deserialize<T>(t, JsonOpts), $"Bíblia ({Path.GetFileName(path)})");
 
     /// <summary>Versões já baixadas (lê só o cabeçalho de cada arquivo).</summary>
     public List<BibleVersionInfo> Installed()
@@ -158,13 +154,14 @@ sealed class BibleStore
     {
         _loaded.Remove(id);
         if (File.Exists(VersionPath(id))) File.Delete(VersionPath(id));
+        // a cópia de segurança também sai; senão a versão apagada voltaria sozinha na próxima abertura
+        if (File.Exists(SafeFile.BackupPath(VersionPath(id)))) File.Delete(SafeFile.BackupPath(VersionPath(id)));
     }
 
     /// <summary>Guarda uma versão importada de arquivo junto com as baixadas.</summary>
     public void Save(BibleText text)
     {
-        Directory.CreateDirectory(Dir);
-        File.WriteAllText(VersionPath(text.Info.Id), JsonSerializer.Serialize(text));
+        SafeFile.WriteAllText(VersionPath(text.Info.Id), JsonSerializer.Serialize(text));
         _loaded[text.Info.Id] = text;
     }
 
@@ -212,10 +209,7 @@ sealed class BibleStore
     {
         var json = await Http.GetStringAsync($"{Api}/api/{Uri.EscapeDataString(id)}/complete.simple.json");
         var text = await Task.Run(() => Convert(json));
-        Directory.CreateDirectory(Dir);
-        var tmp = VersionPath(id) + ".tmp";
-        await File.WriteAllTextAsync(tmp, JsonSerializer.Serialize(text));
-        File.Move(tmp, VersionPath(id), overwrite: true);
+        await SafeFile.WriteAllTextAsync(VersionPath(id), JsonSerializer.Serialize(text));
         _loaded[id] = text;
         return text.Info;
     }

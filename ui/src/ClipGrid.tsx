@@ -6,8 +6,9 @@ import type { KProject } from './kinetic'
 import { EffectChips, type ToggleEffect } from './EffectChips'
 import { DEFAULT_GEN, GeneratorPanel, genThumbStyle } from './GeneratorPanel'
 import { ClipPropsPanel, fmtTime } from './ClipProps'
+import { usePlaybackLayer } from './live'
 import { CarouselPanel } from './CarouselPanel'
-import { TRANSITIONS, onMessage, send, sendFiles, type Transition, type CarouselRun, type EffectDef, type BlendMode, type Clip, type Composition, type GeneratorSettings, type LayerPlayback, type LiveSources, type Display } from './bridge'
+import { TRANSITIONS, onMessage, send, sendFiles, type Transition, type CarouselRun, type EffectDef, type BlendMode, type Clip, type Composition, type GeneratorSettings, type LiveSources, type Display } from './bridge'
 
 /** Nomes curtos das transições (cabem no cabeçalho da layer). */
 const TRANSITION_SHORT: Record<Transition, string> = {
@@ -19,7 +20,6 @@ type Props = {
   displays: Display[]
   comp: Composition
   thumbs: Record<string, string>
-  playback: LayerPlayback[]
   onLayerChange: (layer: number, patch: { opacity?: number; blend?: BlendMode; muted?: boolean; volume?: number; transition?: Transition; transitionSeconds?: number }) => void
   selected: number
   onSelect: (layer: number) => void
@@ -82,7 +82,7 @@ function ClipThumb({ clip, thumb }: { clip: Clip; thumb?: string }) {
   return <div className={clip.kind === 'plasma' ? 'thumb-plasma' : 'thumb-testcard'} style={clip.kind === 'plasma' ? genThumbStyle(clip.gen) : undefined} />
 }
 
-export function ClipGrid({ comp, thumbs, playback, onLayerChange, selected, onSelect, live, library, onToggleEffect, carousels, displays, fonts }: Props) {
+export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live, library, onToggleEffect, carousels, displays, fonts }: Props) {
   const [kinetic, setKinetic] = useState<{ layer: number; column: number; project: KProject | null } | null>(null)
   // "Editar animação": o projeto salvo ao lado do vídeo chega daqui
   useEffect(() => onMessage((m) => { if (m.type === 'kineticProject') setKinetic({ layer: m.layer, column: m.column, project: m.project as KProject }) }), [])
@@ -185,7 +185,6 @@ export function ClipGrid({ comp, thumbs, playback, onLayerChange, selected, onSe
 
       {order.map((li) => {
         const layer = comp.layers[li]
-        const pb = playback[li]
         return (
           <div key={li} className="grid-row">
             <div className={`layer-head ${layer.playing ? 'live' : ''} ${selected === li ? 'selected' : ''}`}
@@ -226,18 +225,7 @@ export function ClipGrid({ comp, thumbs, playback, onLayerChange, selected, onSe
                 <span className="fader-val">{layer.transition === 'cut' ? '—' : `${layer.transitionSeconds.toFixed(1).replace('.', ',')}s`}</span>
               </div>
               <EffectChips chain={layer.effects} target={li} library={library} onToggle={onToggleEffect} />
-              {pb && pb.duration > 0 && (
-                <div className="layer-transport" onClick={(e) => e.stopPropagation()}>
-                  {pb && pb.duration > 0 && (
-                    <>
-                      <button className="small" title={pb.playing ? 'Pausar' : 'Tocar'} onClick={() => send({ type: 'transport', layer: li, action: 'toggle' })}>{pb.playing ? '⏸' : '▶'}</button>
-                      <button className="small" title="Parar e voltar para a entrada" onClick={() => send({ type: 'transport', layer: li, action: 'stop' })}>⏹</button>
-                      <button className="small" title="Do início (entrada)" onClick={() => send({ type: 'transport', layer: li, action: 'restart' })}>⏮</button>
-                      <span className="layer-time">{fmtTime(pb.position)}</span>
-                    </>
-                  )}
-                </div>
-              )}
+              <LayerTransport layer={li} />
             </div>
 
             {columns.map((c) => {
@@ -268,20 +256,7 @@ export function ClipGrid({ comp, thumbs, playback, onLayerChange, selected, onSe
                       <ClipThumb clip={clip} thumb={clip.path ? thumbs[clip.path] : undefined} />
                       <span className={`clip-name ${propsEdit?.layer === li && propsEdit?.column === c ? 'editing' : ''}`} title="Clique no nome para ver e mudar as propriedades (sem tocar o clip)"
                         onClick={(e) => { e.stopPropagation(); setMenu(null); setPropsEdit(propsEdit?.layer === li && propsEdit?.column === c ? null : { layer: li, column: c }) }}>{clip.name}</span>
-                      {active && pb && pb.duration > 0 && (
-                        // clique na barra para ir a outro ponto do vídeo; a faixa clara é o trecho entre a entrada e a saída
-                        <div className="progress seekable" title="Clique para ir a este ponto do vídeo"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            const r = e.currentTarget.getBoundingClientRect()
-                            send({ type: 'seek', layer: li, position: ((e.clientX - r.left) / r.width) * pb.duration })
-                          }}>
-                          {(pb.inPoint ?? 0) > 0 || (pb.outPoint ?? pb.duration) < pb.duration - 0.05 ? (
-                            <span className="progress-range" style={{ left: `${((pb.inPoint ?? 0) / pb.duration) * 100}%`, width: `${(((pb.outPoint ?? pb.duration) - (pb.inPoint ?? 0)) / pb.duration) * 100}%` }} />
-                          ) : null}
-                          <div style={{ width: `${(pb.position / pb.duration) * 100}%` }} />
-                        </div>
-                      )}
+                      {active && <ClipProgress layer={li} />}
                     </>
                   ) : (
                     <span className="plus">+</span>
@@ -371,10 +346,9 @@ export function ClipGrid({ comp, thumbs, playback, onLayerChange, selected, onSe
     </div>
 
       {propsEdit && comp.layers[propsEdit.layer]?.clips[propsEdit.column] && (
-        <ClipPropsPanel key={propsEdit.layer + ':' + propsEdit.column} clip={comp.layers[propsEdit.layer].clips[propsEdit.column]!}
+        <ClipPropsLive key={propsEdit.layer + ':' + propsEdit.column} clip={comp.layers[propsEdit.layer].clips[propsEdit.column]!}
           layer={propsEdit.layer} column={propsEdit.column} playing={comp.layers[propsEdit.layer].active === propsEdit.column}
           library={library} onClose={() => setPropsEdit(null)}
-          pb={comp.layers[propsEdit.layer].active === propsEdit.column ? playback[propsEdit.layer] ?? null : null}
           muted={!!comp.layers[propsEdit.layer].muted} onMute={(m) => onLayerChange(propsEdit.layer, { muted: m })} comp={comp} sectionRef={propsRef} />
       )}
 
@@ -436,4 +410,46 @@ export function ClipGrid({ comp, thumbs, playback, onLayerChange, selected, onSe
       )}
     </div>
   )
+}
+
+// ---------------- posição dos vídeos (10 vezes por segundo) ----------------
+// Cada pedacinho abaixo assina só a sua layer: a grade inteira (com as miniaturas) não se redesenha a cada 100 ms.
+
+/** Tocar/pausar, parar, voltar ao início e o tempo, no cabeçalho da layer (só com vídeo tocando). */
+function LayerTransport({ layer }: { layer: number }) {
+  const pb = usePlaybackLayer(layer)
+  if (!pb || pb.duration <= 0) return null
+  return (
+    <div className="layer-transport" onClick={(e) => e.stopPropagation()}>
+      <button className="small" title={pb.playing ? 'Pausar' : 'Tocar'} onClick={() => send({ type: 'transport', layer, action: 'toggle' })}>{pb.playing ? '⏸' : '▶'}</button>
+      <button className="small" title="Parar e voltar para a entrada" onClick={() => send({ type: 'transport', layer, action: 'stop' })}>⏹</button>
+      <button className="small" title="Do início (entrada)" onClick={() => send({ type: 'transport', layer, action: 'restart' })}>⏮</button>
+      <span className="layer-time">{fmtTime(pb.position)}</span>
+    </div>
+  )
+}
+
+/** Barra de progresso da célula que está tocando: clique para ir a outro ponto; a faixa clara é o trecho entre a entrada e a saída. */
+function ClipProgress({ layer }: { layer: number }) {
+  const pb = usePlaybackLayer(layer)
+  if (!pb || pb.duration <= 0) return null
+  return (
+    <div className="progress seekable" title="Clique para ir a este ponto do vídeo"
+      onClick={(e) => {
+        e.stopPropagation()
+        const r = e.currentTarget.getBoundingClientRect()
+        send({ type: 'seek', layer, position: ((e.clientX - r.left) / r.width) * pb.duration })
+      }}>
+      {(pb.inPoint ?? 0) > 0 || (pb.outPoint ?? pb.duration) < pb.duration - 0.05 ? (
+        <span className="progress-range" style={{ left: `${((pb.inPoint ?? 0) / pb.duration) * 100}%`, width: `${(((pb.outPoint ?? pb.duration) - (pb.inPoint ?? 0)) / pb.duration) * 100}%` }} />
+      ) : null}
+      <div style={{ width: `${(pb.position / pb.duration) * 100}%` }} />
+    </div>
+  )
+}
+
+/** Painel de propriedades do clip com a posição do vídeo ao vivo (só quando o clip aberto é o que está tocando). */
+function ClipPropsLive(props: Omit<Parameters<typeof ClipPropsPanel>[0], 'pb'>) {
+  const pb = usePlaybackLayer(props.layer)
+  return <ClipPropsPanel {...props} pb={props.playing ? pb : null} />
 }

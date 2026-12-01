@@ -20,6 +20,10 @@ sealed partial class MainForm
         public string Fps { get; set; } = "auto";
         /// <summary>Modo computador fraco: 30 fps, prévias mais espaçadas e menores, sem abrir o próximo vídeo antes da hora e letra animada em 720p.</summary>
         public bool LowEnd { get; set; }
+        /// <summary>Conversão de cor dos vídeos comuns: "gpu" (placa de vídeo, mais leve) ou "cpu" (processador, como era antes).</summary>
+        public string Color { get; set; } = "gpu";
+        /// <summary>Resolução real da composição: "auto", "1080" ou "720".</summary>
+        public string Comp { get; set; } = "auto";
     }
 
     /// <summary>Passa para o motor o que vale neste PC (fps e prévias).</summary>
@@ -28,6 +32,8 @@ sealed partial class MainForm
         if (_renderer == null) return;
         _renderer.FrameMode = _perf.LowEnd ? "30" : _perf.Fps;
         _renderer.PreviewIntervalMs = _perf.LowEnd ? 200 : 66;
+        _renderer.LowEnd = _perf.LowEnd;
+        _renderer.CompMode = _perf.Comp;
     }
 
     static string PerformancePath => Path.Combine(AppDataDir, "desempenho.json");
@@ -46,6 +52,9 @@ sealed partial class MainForm
         if (_perf.Decode is not ("auto" or "gpu" or "cpu")) _perf.Decode = "auto";
         VideoPlayer.DecodeMode = _perf.Decode;
         if (_perf.Fps is not ("auto" or "60" or "30")) _perf.Fps = "auto";
+        if (_perf.Color is not ("gpu" or "cpu")) _perf.Color = "gpu";
+        if (_perf.Comp is not ("auto" or "1080" or "720")) _perf.Comp = "auto";
+        VideoPlayer.GpuColor = _perf.Color == "gpu";
         ApplyPerformanceToRenderer();
     }
 
@@ -58,6 +67,12 @@ sealed partial class MainForm
                 break;
             case "performanceSet":
                 if ((string?)msg["fps"] is "auto" or "60" or "30") _perf.Fps = (string)msg["fps"]!;
+                if ((string?)msg["comp"] is "auto" or "1080" or "720") _perf.Comp = (string)msg["comp"]!;
+                if ((string?)msg["color"] is "gpu" or "cpu")
+                {
+                    _perf.Color = (string)msg["color"]!;
+                    VideoPlayer.GpuColor = _perf.Color == "gpu";
+                }
                 if (msg["lowEnd"] is JsonNode low)
                 {
                     _perf.LowEnd = (bool)low;
@@ -68,7 +83,7 @@ sealed partial class MainForm
                 if (mode is not ("auto" or "gpu" or "cpu")) return;
                 _perf.Decode = mode;
                 VideoPlayer.DecodeMode = mode;
-                try { File.WriteAllText(PerformancePath, JsonSerializer.Serialize(_perf)); } catch { }
+                try { SafeFile.WriteAllText(PerformancePath, JsonSerializer.Serialize(_perf)); } catch { }
                 SendPerformance();
                 break;
             case "performanceTest":
@@ -84,7 +99,7 @@ sealed partial class MainForm
         for (int l = 0; l < _players.Length && l < _comp.Layers.Count; l++)
             if (_players[l] is { IsLive: false, IsStill: false } p)
                 layers.Add(new { layer = _comp.Layers[l].Name, clip = Path.GetFileName(p.FilePath), codec = p.CodecName, size = $"{p.SourceWidth}×{p.SourceHeight}", gpu = p.HardwareDecode });
-        Send(new { type = "performance", decode = _perf.Decode, fps = _perf.Fps, lowEnd = _perf.LowEnd, fpsNow = _renderer?.FrameInterval == 2 ? 30 : 60, testing = _perfTesting, layers, test = _perfTest });
+        Send(new { type = "performance", decode = _perf.Decode, fps = _perf.Fps, color = _perf.Color, comp = _perf.Comp, compNow = _renderer?.RenderHeight, device = _renderer?.DeviceLevel, lowEnd = _perf.LowEnd, fpsNow = _renderer?.FrameInterval == 2 ? 30 : 60, testing = _perfTesting, layers, test = _perfTest });
     }
 
     /// <summary>

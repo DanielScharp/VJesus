@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { send, type UpdateState } from './bridge'
+import { onMessage, send, type UpdateState } from './bridge'
 import { comboLabel, keysOf, matches, subscribe } from './shortcuts'
 import { PerformanceDialog } from './PerformanceDialog'
+import { AppearanceDialog } from './AppearanceDialog'
+import { TrashDialog } from './TrashDialog'
 
 const ITEMS = [
   { label: 'Novo', action: 'projeto.novo', type: 'projectNew' },
@@ -14,6 +16,10 @@ const ITEMS = [
 export function ProjectMenu({ project, onShortcuts, update, mappingOpen, onMapping, onCheck, onConnections }: { project: string | null; onShortcuts: () => void; update: UpdateState | null; mappingOpen: boolean; onMapping: () => void; onCheck: () => void; onConnections: () => void }) {
   const [open, setOpen] = useState(false)
   const [perf, setPerf] = useState(false)
+  const [look, setLook] = useState(false)
+  const [trash, setTrash] = useState(false)
+  const [undoLabel, setUndoLabel] = useState<string | null>(null)
+  useEffect(() => onMessage((m) => { if (m.type === 'undoState') setUndoLabel(m.label) }), [])
   const [, force] = useState(0)
   useEffect(() => subscribe(() => force((n) => n + 1)), [])
   const ref = useRef<HTMLDivElement>(null)
@@ -56,11 +62,17 @@ export function ProjectMenu({ project, onShortcuts, update, mappingOpen, onMappi
             </button>
           ))}
           <div className="dropdown-sep" />
+          <button disabled={!undoLabel} onClick={() => { send({ type: 'undo' }); setOpen(false) }} title="Grade de clips: volta a última remoção">
+            <span>{undoLabel ? `Desfazer: ${undoLabel}` : 'Desfazer (nada na grade)'}</span><kbd>{keysOf('clips.desfazer').map(comboLabel).join(' · ')}</kbd>
+          </button>
+          <button onClick={() => { setTrash(true); setOpen(false) }}><span>Lixeira (músicas, cultos e abas apagados)…</span><kbd /></button>
+          <div className="dropdown-sep" />
           <button onClick={() => { onMapping(); setOpen(false) }}><span>Mapeamento{mappingOpen ? ' ●' : ''}</span><kbd /></button>
           <button onClick={() => { onConnections(); setOpen(false) }}><span>Conexões (celular, MIDI, Holyrics, Spout, NDI)…</span><kbd /></button>
           <button onClick={() => { onShortcuts(); setOpen(false) }}><span>Atalhos de teclado…</span><kbd /></button>
           <button onClick={() => { onCheck(); setOpen(false) }}><span>Checar antes do culto…</span><kbd /></button>
           <button onClick={() => { setPerf(true); setOpen(false) }}><span>Desempenho do vídeo…</span><kbd /></button>
+          <button onClick={() => { setLook(true); setOpen(false) }}><span>Tamanho e contraste da tela…</span><kbd /></button>
           <button disabled={update?.status === 'checking' || update?.status === 'downloading'} onClick={() => send({ type: 'updateCheck' })}>
             <span>{update?.status === 'checking' ? 'Conferindo…' : 'Verificar atualizações'}</span><kbd />
           </button>
@@ -76,6 +88,8 @@ export function ProjectMenu({ project, onShortcuts, update, mappingOpen, onMappi
         </div>
       )}
       {perf && <PerformanceDialog onClose={() => setPerf(false)} />}
+      {look && <AppearanceDialog onClose={() => setLook(false)} />}
+      {trash && <TrashDialog onClose={() => setTrash(false)} />}
     </div>
   )
 }

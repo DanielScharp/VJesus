@@ -89,8 +89,11 @@
     root.innerHTML = '';
     [...state.layers].map((l, i) => ({ l, n: i + 1 })).reverse().forEach(({ l, n }) => {
       const s = document.createElement('section');
-      s.innerHTML = `<h2><span>${l.name}</span><button class="small">Parar</button></h2><div class="clips"></div>
-        <label>Opacidade</label><input type="range" min="0" max="1" step="0.01" value="${l.opacity}">`;
+      s.innerHTML = `<h2><span></span><button class="small">Parar</button></h2><div class="clips"></div>
+        <label>Opacidade</label><input type="range" min="0" max="1" step="0.01">`;
+      // nome digitado pelo operador: como texto, nunca como HTML (um "<" no nome quebrava a página)
+      s.querySelector('h2 span').textContent = l.name ?? '';
+      s.querySelector('input').value = l.opacity;
       s.querySelector('h2 button').onclick = () => send(`/composition/layers/${n}/clear`);
       const grid = s.querySelector('.clips');
       l.clips.forEach((name, c) => {

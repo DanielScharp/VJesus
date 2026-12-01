@@ -6,8 +6,8 @@ Há dois caminhos. Para **usar** o programa, siga o **Caminho A** (não precisa 
 
 | Item | Mínimo | Observação |
 |---|---|---|
-| Sistema | Windows 10 (21H2+) ou Windows 11, **64 bits** | |
-| Placa de vídeo | Compatível com **DirectX 11** (Intel UHD/Iris, NVIDIA, AMD) | Atualize o driver de vídeo. Para vários projetores ou 4K, prefira placa dedicada. |
+| Sistema | Windows 10 (21H2+) ou Windows 11, **64 bits** | Windows 7, 8 e 8.1 não rodam (o .NET 10 não funciona neles). |
+| Placa de vídeo | **DirectX 11** recomendado (Intel UHD/Iris, NVIDIA, AMD). Placas **DirectX 10/10.1** (Intel HD 2000/3000, de 2011–2012) funcionam em modo compatível | Atualize o driver de vídeo. Em placa DirectX 10, ligue o **Modo computador fraco**; vídeos HAP R vão pelo processador. Sem placa compatível o telão é desenhado pelo processador (bem lento). Para vários projetores ou 4K, prefira placa dedicada. |
 | Memória | 8 GB (16 GB recomendado) | |
 | Disco | 500 MB para o programa + espaço para seus vídeos | |
 | Monitores | 1 para o operador + 1 por projetor/telão + 1 para o retorno (opcional) | Configure o Windows em **Estender estas telas**. |
@@ -135,6 +135,17 @@ cd VJesus
 dotnet run --project src/VJApp
 ```
 A primeira compilação demora alguns minutos (baixa pacotes e compila a interface).
+
+### Testes automáticos
+
+Antes de gerar uma versão, rode os testes (pegam erro em letras, gravação dos arquivos, abertura de projetos, OSC, importação de Bíblia e no motor de vídeo):
+
+```powershell
+dotnet test tests\VJApp.Tests                         # rápido, roda em qualquer sistema
+dotnet test tests\VJApp.EngineTests -p:SkipUi=true    # liga o motor pelo WARP e confere os shaders (DirectX 11 e 10)
+```
+
+No GitHub, o arquivo `.github/workflows/testes.yml` roda os dois e o build da interface a cada push.
 
 ### Gerar o pacote para outros computadores (Caminho A)
 ```powershell

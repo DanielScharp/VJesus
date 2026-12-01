@@ -22,7 +22,7 @@ partial class Renderer
             {
                 if (source < 0 || source >= groups.Length || _groupResult.ContainsKey(source)) continue;
                 if (!_groupComp.TryGetValue(source, out var pair))
-                    _groupComp[source] = pair = [new RenderTexture(_device!, CompWidth, CompHeight), new RenderTexture(_device!, CompWidth, CompHeight)];
+                    _groupComp[source] = pair = [new RenderTexture(_device!, _rw, _rh), new RenderTexture(_device!, _rw, _rh)];
                 var layers = groups[source];
                 int r = Compose(time, pair, s => layers.Contains(Array.IndexOf(Layers, s)), main: false);
                 if (ShowTestCard || BlendTest > 0)

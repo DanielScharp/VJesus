@@ -114,12 +114,21 @@ sealed class RemoteServer : IAsyncDisposable
         Interlocked.Increment(ref _frameVersion);
     }
 
+    /// <summary>Quantos computadores podem assistir ao telão ao mesmo tempo (cada um custa um JPEG por quadro na rede).</summary>
+    const int MaxViewers = 4;
+
     async Task HandleStream(HttpContext ctx)
     {
+        if (Interlocked.Increment(ref _viewers) > MaxViewers)
+        {
+            Interlocked.Decrement(ref _viewers);
+            ctx.Response.StatusCode = 503;
+            await ctx.Response.WriteAsync($"O telão já está aberto em {MaxViewers} computadores. Feche uma das janelas e tente de novo.");
+            return;
+        }
         const string boundary = "quadro";
         ctx.Response.ContentType = $"multipart/x-mixed-replace; boundary={boundary}";
         ctx.Response.Headers.CacheControl = "no-cache, no-store";
-        Interlocked.Increment(ref _viewers);
         int sent = -1;
         try
         {

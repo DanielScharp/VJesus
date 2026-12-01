@@ -125,15 +125,12 @@ sealed class LyricsLibrary
 
     public static LyricsLibrary LoadOrDefault(string path)
     {
-        try
+        // arquivo danificado: volta a cópia de segurança (SafeFile); sem nenhuma boa, começa do zero sem apagar o antigo
+        if (SafeFile.Load(path, t => JsonSerializer.Deserialize<LyricsLibrary>(t, JsonOptions), "biblioteca de músicas") is { } lib)
         {
-            if (File.Exists(path) && JsonSerializer.Deserialize<LyricsLibrary>(File.ReadAllText(path), JsonOptions) is { } lib)
-            {
-                if (lib.Scenes.Count == 0) lib.Scenes = DefaultScenes();
-                return lib;
-            }
+            if (lib.Scenes.Count == 0) lib.Scenes = DefaultScenes();
+            return lib;
         }
-        catch { /* arquivo corrompido: começa do zero */ }
 
         // biblioteca nova: uma música de exemplo (texto próprio) para mostrar o formato
         return new LyricsLibrary
@@ -159,11 +156,10 @@ sealed class LyricsLibrary
         new LyricScene { Name = "Rodapé", Style = new LyricStyle { FontSize = 64, Position = "bottom", Box = true, Margin = 80 } },
     ];
 
-    public void Save(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
-    }
+    public void Save(string path) => SafeFile.WriteAllText(path, ToJson());
+
+    /// <summary>O arquivo inteiro como texto (para gravar fora da thread da tela).</summary>
+    public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
 
     /// <summary>Estilo final de um slide: padrão → cena da música → cena do slide → ajustes do slide.</summary>
     public LyricStyle ResolveStyle(Song? song, LyricSlide? slide)

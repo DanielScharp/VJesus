@@ -71,6 +71,18 @@ sealed partial class MainForm
         }),
     });
 
+    /// <summary>Alguém abriu o VJesus de novo (ou deu dois cliques num .vjproj): esta janela vem para a frente.</summary>
+    internal void OnOtherInstance(string? project)
+    {
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Show();
+        Activate();
+        BringToFront();
+        if (project == null || !File.Exists(project)) return;
+        if (_web.CoreWebView2 == null) StartupProject = project; // a tela ainda está abrindo: abre quando ela ficar pronta
+        else OpenProjectFile(project);
+    }
+
     /// <summary>O VJesus abre sempre na tela principal (as saídas é que vão para os outros monitores).</summary>
     void PlaceMainWindowOnPrimary()
     {

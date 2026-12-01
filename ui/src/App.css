@@ -1449,3 +1449,10 @@ header.topbar .stats .usage.high b { color: #ff6b6b; }
 .perf-low.on { border-color: var(--accent); }
 .perf-low span { display: flex; flex-direction: column; gap: 3px; }
 .perf-low small { color: var(--muted); }
+
+/* biblioteca: cada item tem sempre o mesmo tamanho; ao alargar a área entram mais colunas em vez de esticar */
+.media-grid { grid-template-columns: repeat(auto-fill, 150px); justify-content: start; align-items: start; align-content: start; }
+.media-lib.compact .media-grid, .clips-lib .media-lib.side .media-grid { grid-template-columns: repeat(auto-fill, 100px); }
+.media-grid > .media-folder-card { align-self: stretch; }
+/* "mostrar na pasta" fica ao lado do "ver" também na biblioteca estreita */
+.media-lib.compact .media-meta .reveal-btn { display: inline-block; }

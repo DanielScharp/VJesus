@@ -14,3 +14,21 @@
 }
 
 body { margin: 0; user-select: none; }
+
+/* Alto contraste (Menu → Tamanho e contraste da tela): cabine escura, quem enxerga pouco */
+:root.contraste {
+  --bg: #000;
+  --panel: #0a0a0a;
+  --btn: #1c1c1c;
+  --line: #9a9a9a;
+  --text: #fff;
+  --muted: #dcdcdc;
+  --accent: #ffd400;
+}
+:root.contraste button, :root.contraste input, :root.contraste select, :root.contraste textarea { border-color: var(--line); }
+:root.contraste :focus-visible { outline: 3px solid var(--accent) !important; outline-offset: 2px; }
+/* textos muito pequenos (9–11 px) ficam ilegíveis em contraste alto: nenhum abaixo de 12 px */
+:root.contraste small, :root.contraste .hint, :root.contraste .meta, :root.contraste kbd { font-size: max(12px, 1em); }
+
+/* foco do teclado sempre visível (antes só o contorno padrão, que some no fundo escuro) */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

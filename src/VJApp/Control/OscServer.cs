@@ -32,7 +32,7 @@ sealed class OscServer : IDisposable
             try
             {
                 var result = await _udp.ReceiveAsync(_cts.Token);
-                Parse(result.Buffer);
+                Parse(result.Buffer, _onMessage);
             }
             catch (OperationCanceledException) { break; }
             catch (ObjectDisposedException) { break; }
@@ -40,7 +40,8 @@ sealed class OscServer : IDisposable
         }
     }
 
-    void Parse(ReadOnlySpan<byte> data)
+    /// <summary>Lê um pacote OSC (mensagem ou bundle) e entrega cada endereço com o primeiro argumento.</summary>
+    internal static void Parse(ReadOnlySpan<byte> data, Action<string, float> onMessage)
     {
         int pos = 0;
         string first = ReadString(data, ref pos);
@@ -52,7 +53,7 @@ sealed class OscServer : IDisposable
                 int size = BinaryPrimitives.ReadInt32BigEndian(data[pos..]);
                 pos += 4;
                 if (size <= 0 || pos + size > data.Length) break;
-                Parse(data.Slice(pos, size));
+                Parse(data.Slice(pos, size), onMessage);
                 pos += size;
             }
             return;
@@ -77,7 +78,7 @@ sealed class OscServer : IDisposable
                 break; // só o primeiro argumento interessa
             }
         }
-        _onMessage(first, value);
+        onMessage(first, value);
     }
 
     static string ReadString(ReadOnlySpan<byte> data, ref int pos)

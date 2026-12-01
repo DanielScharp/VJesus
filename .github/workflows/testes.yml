@@ -1,0 +1,41 @@
+# Testes automáticos do VJesus: rodam a cada push e pull request.
+#  - VJApp.Tests: letras, gravação segura, junção de projetos, OSC, importação de Bíblia, arquivos de configuração
+#  - VJApp.EngineTests: liga o motor de vídeo pelo WARP (sem placa de vídeo) e confere que os shaders
+#    compilam e os quadros saem, no modo DirectX 11 e no modo compatível DirectX 10
+#  - interface: checagem de tipos e build do Vite
+name: Testes
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  testes:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Interface (tipos e build)
+        working-directory: ui
+        run: |
+          npm ci
+          npx tsc -p tsconfig.app.json --noEmit
+          npm run build
+
+      - name: Testes de modelo e arquivos
+        run: dotnet test tests/VJApp.Tests/VJApp.Tests.csproj -c Release --logger "console;verbosity=normal"
+
+      - name: Teste do motor de vídeo (WARP)
+        run: dotnet test tests/VJApp.EngineTests/VJApp.EngineTests.csproj -c Release -p:SkipUi=true --logger "console;verbosity=normal"

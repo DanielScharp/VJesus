@@ -64,7 +64,7 @@ partial class Renderer
         if (_panicSource == null) return;
         _panicSource.Update(_device!, _ctx!); // o vídeo continua andando mesmo escondido: volta sem travar
         if (_panicAlpha <= 0) return;
-        _panicTex ??= new RenderTexture(_device!, CompWidth, CompHeight);
+        _panicTex ??= new RenderTexture(_device!, _rw, _rh);
         DrawSource(_panicSlot, _panicSource, _panicTex);
     }
 
@@ -75,7 +75,7 @@ partial class Renderer
         var ctx = _ctx!;
         ctx.PSSetShaderResource(0, null!);
         ctx.OMSetRenderTargets(target.Rtv);
-        ctx.RSSetViewport(new Viewport(CompWidth, CompHeight));
+        ctx.RSSetViewport(new Viewport(target.Width, target.Height));
         ctx.OMSetBlendState(_alphaBlend);
         SetFrameParams(CompWidth, CompHeight, 0);
         ctx.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.TriangleList);

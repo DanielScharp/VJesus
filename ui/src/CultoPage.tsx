@@ -21,7 +21,6 @@ type Props = {
   songs: Song[]
   comp: Composition | null
   state: LyricsState
-  preview: string | null
   thumbs: Record<string, string>
   overlay: OverlayState | null
   timer: StageTimer | null

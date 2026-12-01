@@ -16,7 +16,6 @@ type Props = {
   scenes: LyricScene[]
   state: LyricsState
   fonts: string[]
-  preview: string | null
   comp: Composition | null
   onStyleLocal: (s: LyricStyle) => void
   onScenesLocal: (s: LyricScene[]) => void

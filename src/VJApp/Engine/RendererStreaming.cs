@@ -37,7 +37,7 @@ partial class Renderer
             _spout = null;
             if (_wantSpout != null)
             {
-                try { _spout = new SpoutSender(_device!, _wantSpout, CompWidth, CompHeight); }
+                try { _spout = new SpoutSender(_device!, _wantSpout, _rw, _rh); }
                 catch (Exception ex) { _wantSpout = null; StreamError?.Invoke("Spout", ex.Message); }
             }
         }
@@ -50,15 +50,25 @@ partial class Renderer
             {
                 try
                 {
-                    _ndi = new NdiSender(_wantNdi, CompWidth, CompHeight);
+                    _ndi = new NdiSender(_wantNdi, _rw, _rh);
                     for (int i = 0; i < 2; i++)
                         _ndiStaging[i] ??= _device!.CreateTexture2D(new Texture2DDescription(
-                            Format.B8G8R8A8_UNorm, CompWidth, CompHeight, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
+                            Format.B8G8R8A8_UNorm, (uint)_rw, (uint)_rh, 1, 1, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
                 }
                 catch (Exception ex) { _wantNdi = null; StreamError?.Invoke("NDI", ex.Message); }
             }
         }
         StreamState?.Invoke(_spout?.Name, _ndi?.Name);
+    }
+
+    /// <summary>A composição mudou de tamanho: Spout e NDI recomeçam no tamanho novo.</summary>
+    void RestartStreams()
+    {
+        _spout?.Dispose(); _spout = null;
+        _ndi?.Dispose(); _ndi = null;
+        for (int i = 0; i < 2; i++) { _ndiStaging[i]?.Dispose(); _ndiStaging[i] = null; }
+        _streamDirty = true;
+        ApplyStreaming();
     }
 
     void SendStreams(RenderTexture comp)

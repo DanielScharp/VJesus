@@ -71,28 +71,30 @@ sealed partial class MainForm
                 ?? throw new InvalidDataException("arquivo vazio");
             ResolveMediaPaths(proj.Composition, file);
 
+            // as músicas, cenas, cultos e ataques do projeto se JUNTAM aos do computador (nada daqui é apagado);
             // projetos antigos (versão 1) não têm letras/retorno/ataques: mantém os atuais
+            Dictionary<string, string> songMap = [];
+            int songsAdded = 0, songsUpdated = 0, scenesAdded = 0, plansAdded = 0, attacksAdded = 0;
             if (proj.Lyrics != null)
             {
-                _lyrics = proj.Lyrics;
-                _lyrics.Save(LyricsLibrary.DefaultPath);
+                songMap = ProjectMerge.MergeLyrics(_lyrics, proj.Lyrics, out songsAdded, out songsUpdated, out scenesAdded);
+                if (songsAdded + songsUpdated + scenesAdded > 0) { ScheduleLyricsSave(); SaveLyricsNow(wait: false); }
             }
             if (proj.Stage != null)
             {
+                // o retorno é a aparência do projeto (um layout só, não uma lista): vem do projeto; o anterior fica no .bak
                 foreach (var (k, v) in StageConfig.DefaultElements()) proj.Stage.Elements.TryAdd(k, v);
                 _stage = proj.Stage;
                 _stage.Save(StageConfig.DefaultPath);
             }
-            if (proj.Attacks != null)
-            {
-                _attackLib = proj.Attacks;
+            if (proj.Attacks != null && (attacksAdded = ProjectMerge.MergeAttacks(_attackLib, proj.Attacks)) > 0)
                 _attackLib.Save(AttackLibrary.DefaultPath);
-            }
             if (proj.Service != null)
             {
-                _service = proj.Service;
+                plansAdded = ProjectMerge.MergeServices(_service, proj.Service, songMap);
                 SaveService();
             }
+            var merged = new ProjectMerge.Summary(songsAdded, songsUpdated, scenesAdded, plansAdded, attacksAdded);
             LoadState(proj.Composition.Normalize(), proj.Mapping.Screens.Count > 0 ? proj.Mapping : MappingSetup.CreateDefault());
             SetProjectPath(file);
             _lastSavedHash = Hash(BuildProjectJson(file));
@@ -113,7 +115,7 @@ sealed partial class MainForm
             if (missing.Count > 0)
                 Send(new { type = "error", message = $"{missing.Count} vídeo(s)/imagem(ns) do projeto estão numa unidade desligada (HD externo, pendrive ou Drive): {string.Join(", ", missing.Take(5))}{(missing.Count > 5 ? "…" : "")}" });
             else
-                Send(new { type = "notice", message = $"Projeto aberto: {Path.GetFileNameWithoutExtension(file)}{(gone > 0 ? $" ({gone} clip(s) sem arquivo saíram do grid)" : "")}" });
+                Send(new { type = "notice", message = $"Projeto aberto: {Path.GetFileNameWithoutExtension(file)}{(gone > 0 ? $" ({gone} clip(s) sem arquivo saíram do grid)" : "")}{(merged.Any ? $" · entraram {merged}" : "")}" });
         }
         catch (Exception ex)
         {
@@ -170,9 +172,7 @@ sealed partial class MainForm
             });
 
             var json = BuildProjectJson(path);
-            var tmp = path + ".tmp";
-            await File.WriteAllTextAsync(tmp, json);
-            File.Move(tmp, path, overwrite: true);
+            await SafeFile.WriteAllTextAsync(path, json); // troca atômica e o anterior fica como .vjproj.bak
             _lastSavedHash = Hash(json);
             if (_projectPath != path) SetProjectPath(path);
             Send(new { type = "notice", message = silent ? $"Salvo automaticamente às {DateTime.Now:HH:mm}" : $"Projeto salvo: {Path.GetFileName(path)}" });
@@ -263,8 +263,7 @@ sealed partial class MainForm
                 var json = SerializeProject(_comp);
                 var h = Hash(json);
                 if (h == _lastSavedHash) return;
-                Directory.CreateDirectory(AutosaveDir);
-                File.WriteAllText(Path.Combine(AutosaveDir, "Sem título (automático).vjproj"), json);
+                SafeFile.WriteAllText(Path.Combine(AutosaveDir, "Sem título (automático).vjproj"), json);
                 _lastSavedHash = h;
             }
             catch { /* tenta de novo no próximo minuto */ }
@@ -277,6 +276,8 @@ sealed partial class MainForm
     {
         for (int i = 0; i < _comp.Layers.Count; i++) ClearLayer(i);
         _comp = comp;
+        _undo.Clear(); // o que dava para desfazer era da grade anterior
+        SendUndo();
         _mapping = mapping;
         ResizeEngineLayers(); // o projeto pode ter outro número de layers
         for (int i = 0; i < _comp.Layers.Count; i++) ApplyLayerParams(i);

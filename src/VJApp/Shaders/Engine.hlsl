@@ -24,7 +24,7 @@ cbuffer LayerParams : register(b1)
     float Blend;        // ordem igual ao enum BlendMode em C#
     float SourceKind;   // 0 = vídeo, 1 = plasma, 2 = test card
     float VideoAspect;
-    float ColorMode;     // 0 = RGB, 1 = RGBA (alpha do vídeo), 2 = YCoCg escalado (HAP Q)
+    float ColorMode;     // 0 = RGB, 1 = RGBA (alpha do vídeo), 2 = YCoCg escalado (HAP Q), 3 = letras, 4 = NV12 (Y em Tex0, UV em Tex1)
     float2 UvScale;      // parte útil da textura (HAP arredonda para múltiplos de 4)
     float TransitionMix; // 0..1
     float TransitionKind;// 0 corte, 1 crossfade, 2 escuro, 3 cortina
@@ -46,7 +46,8 @@ cbuffer LayerParams : register(b1)
     float ClipRotY;      // vira para os lados
     float4 LayerRadius;  // cantos da layer em pixels: ↖ ↗ ↘ ↙
     float2 ClipAnchor;   // âncora do clip (pixels a partir do centro dele)
-    float2 _clipPad;
+    float YuvMatrix;     // NV12: bit 0 = BT.709 (senão BT.601), bit 1 = faixa completa 0–255 (senão 16–235)
+    float _clipPad;
 };
 
 float2 rotate2(float2 v, float a)
@@ -287,6 +288,21 @@ float3 scaledYCoCgToRgb(float4 c)
     return saturate(float3(y + co - cg, y + cg, y - co - cg));
 }
 
+// NV12 (vídeo comum, como sai do decoder): a conversão de cor que antes era feita no processador
+float3 yuvToRgb(float y, float2 uv)
+{
+    int m = (int)(YuvMatrix + 0.5);
+    bool full = (m & 2) != 0;
+    // faixa de TV (16–235 / 16–240) ou completa (0–255)
+    y = full ? y : (y - 16.0 / 255.0) * (255.0 / 219.0);
+    uv = full ? uv - 128.0 / 255.0 : (uv - 128.0 / 255.0) * (255.0 / 224.0);
+    float u = uv.x, v = uv.y;
+    float3 rgb = (m & 1) != 0
+        ? float3(y + 1.5748 * v, y - 0.187324 * u - 0.468124 * v, y + 1.8556 * u)   // BT.709 (HD)
+        : float3(y + 1.402 * v, y - 0.344136 * u - 0.714136 * v, y + 1.772 * u);     // BT.601 (SD)
+    return saturate(rgb);
+}
+
 // vídeo encaixado mantendo a proporção; fora da imagem fica transparente
 float4 videoSource(float2 uv)
 {
@@ -305,6 +321,7 @@ float4 videoSource(float2 uv)
     if (any(v < 0) || any(v > 1)) return float4(0, 0, 0, 0);
     float2 shown = Resolution / scale * size; // tamanho da imagem na tela, em pixels
     float mask = roundedMask(v * shown, shown, ClipRadius);
+    if (ColorMode > 3.5) return float4(yuvToRgb(Tex0.SampleLevel(LinearClamp, v, 0).r, Tex1.SampleLevel(LinearClamp, v, 0).rg), mask);
     float4 c = Tex0.SampleLevel(LinearClamp, v * UvScale, 0);
     if (ColorMode > 2.5) return c.a > 0.0001 ? float4(c.rgb / c.a, c.a) : float4(0, 0, 0, 0); // pré-multiplicado (letras)
     if (ColorMode > 1.5) return float4(scaledYCoCgToRgb(c), mask);

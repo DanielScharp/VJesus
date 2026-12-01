@@ -7,14 +7,13 @@ type Props = {
   state: StageState
   displays: Display[]
   onConfig: (c: StageConfig) => void // atualização otimista + envio
-  preview: string | null
 }
 
 /**
  * Aba Retorno: monitor virado para os músicos. À esquerda a configuração e os itens,
  * no meio o layout (arrastar para mover, canto para redimensionar), à direita os controles ao vivo.
  */
-export function StagePage({ state, displays, onConfig, preview }: Props) {
+export function StagePage({ state, displays, onConfig }: Props) {
   const { config, timer } = state
   const [selected, setSelected] = useState<string | null>('current')
   const [alertText, setAlertText] = useState('')
@@ -99,7 +98,7 @@ export function StagePage({ state, displays, onConfig, preview }: Props) {
       <section className="stage-editor">
         <h2>Layout {display ? `(${display.name} · ${display.width}×${display.height})` : ''}</h2>
         <div className="stage-frame" style={{ aspectRatio: String(aspect) }}>
-          <StageView state={state} preview={preview} editable selected={selected} onSelect={setSelected} onMove={(id, e) => setEl(id, e)} />
+          <StageView state={state} editable selected={selected} onSelect={setSelected} onMove={(id, e) => setEl(id, e)} />
         </div>
         <p className="meta">É exatamente o que aparece para os músicos. Itens ocultos ficam transparentes aqui e não aparecem lá.</p>
       </section>

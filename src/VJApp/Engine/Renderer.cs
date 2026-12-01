@@ -30,7 +30,7 @@ struct LayerParams
     public float Blend;
     public float SourceKind;
     public float VideoAspect;
-    public float ColorMode;       // HapColor: 0 RGB, 1 RGBA, 2 YCoCg escalado (HAP Q)
+    public float ColorMode;       // HapColor: 0 RGB, 1 RGBA, 2 YCoCg escalado (HAP Q), 3 letras, 4 NV12 (Y + UV)
     public float UvScaleX, UvScaleY; // parte útil da textura (HAP arredonda para múltiplos de 4)
     public float TransitionMix;   // 0..1
     public float TransitionKind;
@@ -42,7 +42,9 @@ struct LayerParams
     public float LayerX, LayerY, LayerScaleX, LayerScaleY;
     public float LayerRotation, ClipOpacity, ClipRotX, ClipRotY;
     public float LayerRadiusTL, LayerRadiusTR, LayerRadiusBR, LayerRadiusBL;
-    public float ClipAnchorX, ClipAnchorY, Pad3, Pad4;
+    public float ClipAnchorX, ClipAnchorY;
+    public float YuvMatrix;       // NV12: bit 0 = BT.709 (senão BT.601), bit 1 = faixa completa
+    public float Pad4;
 }
 
 /// <summary>Fundo gerado (antigo Plasma): tipo, cores, velocidade, intensidade, escala. Igual ao cbuffer GenParams.</summary>
@@ -88,7 +90,18 @@ sealed class RenderTexture : IDisposable
 /// </summary>
 sealed partial class Renderer : IDisposable
 {
+    /// <summary>Tamanho lógico da composição: posições, letras, cantos arredondados e efeitos são medidos nele,
+    /// qualquer que seja o tamanho real das texturas (<see cref="RenderWidth"/>×<see cref="RenderHeight"/>).</summary>
     public const int CompWidth = 1920, CompHeight = 1080;
+
+    /// <summary>Resolução real da composição: "auto", "1080" ou "720".</summary>
+    public volatile string CompMode = "auto";
+    /// <summary>Modo computador fraco (no automático, compõe em 1280×720).</summary>
+    public volatile bool LowEnd;
+    int _rw = CompWidth, _rh = CompHeight;
+    /// <summary>Tamanho real das texturas da composição neste momento.</summary>
+    public int RenderWidth => _rw;
+    public int RenderHeight => _rh;
 
     public event Action<double>? Stats;
     public event Action<Exception>? Error;
@@ -232,20 +245,14 @@ sealed partial class Renderer : IDisposable
 
     void Init()
     {
-        FeatureLevel[] levels = [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0];
-        // notebooks com duas placas: usa a mais forte (a dedicada); sem ela, a que o Windows indicar
-        var adapter = StrongestAdapter();
-        if (adapter == null || D3D11.D3D11CreateDevice(adapter, DriverType.Unknown, DeviceCreationFlags.BgraSupport, levels, out _device, out _ctx).Failure)
-            D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, levels,
-                out _device, out _ctx).CheckError();
-        adapter?.Dispose();
+        CreateDevice();
 
         string path = Path.Combine(AppContext.BaseDirectory, "Shaders", "Engine.hlsl");
         string src = File.ReadAllText(path);
-        _vs = _device.CreateVertexShader(Compiler.Compile(src, "VSMain", path, "vs_5_0").Span);
-        _psSource = _device.CreatePixelShader(Compiler.Compile(src, "PSSource", path, "ps_5_0").Span);
-        _psBlend = _device.CreatePixelShader(Compiler.Compile(src, "PSBlend", path, "ps_5_0").Span);
-        _psTransition = _device.CreatePixelShader(Compiler.Compile(src, "PSTransition", path, "ps_5_0").Span);
+        _vs = _device.CreateVertexShader(ShaderCache.Compile(src, "VSMain", path, _vsProfile).Span);
+        _psSource = _device.CreatePixelShader(ShaderCache.Compile(src, "PSSource", path, _psProfile).Span);
+        _psBlend = _device.CreatePixelShader(ShaderCache.Compile(src, "PSBlend", path, _psProfile).Span);
+        _psTransition = _device.CreatePixelShader(ShaderCache.Compile(src, "PSTransition", path, _psProfile).Span);
 
         _frameCb = CreateCb<FrameParams>();
         _layerCb = CreateCb<LayerParams>();
@@ -253,17 +260,115 @@ sealed partial class Renderer : IDisposable
         _effectCb = _device.CreateBuffer(new BufferDescription(sizeof(float) * EffectDef.MaxParams, BindFlags.ConstantBuffer, ResourceUsage.Default));
         _sampler = _device.CreateSamplerState(SamplerDescription.LinearClamp);
 
-        for (int i = 0; i < 2; i++)
-        {
-            _comp[i] = new RenderTexture(_device, CompWidth, CompHeight);
-            _work[i] = new RenderTexture(_device, CompWidth, CompHeight);
-        }
-        _outgoing = new RenderTexture(_device, CompWidth, CompHeight);
-        _outgoingUnder = new RenderTexture(_device, CompWidth, CompHeight);
-        _outgoingMixed = new RenderTexture(_device, CompWidth, CompHeight);
-        InitOutputs(Compiler.Compile(src, "VSSlice", path, "vs_5_0").ToArray(), src, path);
+        (_rw, _rh) = WantedCompSize();
+        CreateCompTextures();
+        InitOutputs(ShaderCache.Compile(src, "VSSlice", path, _vsProfile).ToArray(), src, path);
         InitAttacks(src, path);
         InitLyrics(src, path);
+    }
+
+    /// <summary>Perfil dos shaders: 5_0 nas placas DirectX 11; 4_0 nas DirectX 10/10.1 (Intel HD 2000/3000, por exemplo).</summary>
+    string _vsProfile = "vs_5_0", _psProfile = "ps_5_0";
+    /// <summary>Como o motor está desenhando, para a tela de desempenho (ex.: "DirectX 11.1").</summary>
+    public volatile string DeviceLevel = "";
+    /// <summary>Aviso para o operador quando a placa não é ideal (null = tudo certo).</summary>
+    public volatile string? DeviceNotice;
+
+    /// <summary>
+    /// Placa de vídeo: a mais forte com DirectX 11; senão aceita DirectX 10.1/10 (placas de 2008 a 2012);
+    /// sem nenhuma, desenha pelo processador (WARP), bem mais lento, mas o telão funciona.
+    /// </summary>
+    /// <summary>Testes automáticos: desenha com o WARP limitado a este nível (ex.: 10_0 para conferir os shaders 4_0).</summary>
+    internal static FeatureLevel? ForceWarp;
+
+    void CreateDevice()
+    {
+        FeatureLevel[] levels = [FeatureLevel.Level_11_1, FeatureLevel.Level_11_0, FeatureLevel.Level_10_1, FeatureLevel.Level_10_0];
+        bool software = false;
+        if (ForceWarp is { } forced)
+        {
+            D3D11.D3D11CreateDevice(null, DriverType.Warp, DeviceCreationFlags.BgraSupport, [forced], out _device, out _ctx).CheckError();
+            software = true;
+            goto created;
+        }
+        // notebooks com duas placas: usa a mais forte (a dedicada); sem ela, a que o Windows indicar
+        var adapter = StrongestAdapter();
+        if (adapter == null || D3D11.D3D11CreateDevice(adapter, DriverType.Unknown, DeviceCreationFlags.BgraSupport, levels, out _device, out _ctx).Failure)
+        {
+            if (D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, levels, out _device, out _ctx).Failure)
+            {
+                D3D11.D3D11CreateDevice(null, DriverType.Warp, DeviceCreationFlags.BgraSupport, levels, out _device, out _ctx).CheckError();
+                software = true;
+            }
+        }
+        adapter?.Dispose();
+
+    created:
+        var level = _device!.FeatureLevel;
+        bool dx11 = level >= FeatureLevel.Level_11_0;
+        _vsProfile = dx11 ? "vs_5_0" : "vs_4_0";
+        _psProfile = dx11 ? "ps_5_0" : "ps_4_0";
+        HapFrame.Bc7 = dx11; // HAP R (BC7) só existe no DirectX 11; nas outras vai pelo processador (FFmpeg)
+        DeviceLevel = level switch
+        {
+            FeatureLevel.Level_11_1 => "DirectX 11.1",
+            FeatureLevel.Level_11_0 => "DirectX 11",
+            FeatureLevel.Level_10_1 => "DirectX 10.1",
+            _ => "DirectX 10",
+        } + (software ? " por software (WARP)" : "");
+        DeviceNotice = software
+            ? "Nenhuma placa de vídeo compatível foi encontrada (ou o driver está faltando): o telão está sendo desenhado pelo processador e vai ficar lento. Instale o driver de vídeo do fabricante."
+            : !dx11
+                ? "Placa de vídeo antiga (DirectX 10): o programa funciona em modo compatível. Ligue o Modo computador fraco em Menu → Desempenho do vídeo e prefira vídeos 720p."
+                : null;
+    }
+
+    void CreateCompTextures()
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            _comp[i] = new RenderTexture(_device!, _rw, _rh);
+            _work[i] = new RenderTexture(_device!, _rw, _rh);
+        }
+        _outgoing = new RenderTexture(_device!, _rw, _rh);
+        _outgoingUnder = new RenderTexture(_device!, _rw, _rh);
+        _outgoingMixed = new RenderTexture(_device!, _rw, _rh);
+    }
+
+    /// <summary>
+    /// 1280×720 quando pedido, ou no automático com o modo computador fraco ligado ou quando todas as telas
+    /// de saída têm até 1280×720 (projetor 1024×768, TV 720p) e não há Spout/NDI: nesses casos compor em
+    /// 1080p só gasta a placa de vídeo à toa. Com 1280×720 são 2,25 vezes menos pixels em cada passada.
+    /// </summary>
+    (int, int) WantedCompSize()
+    {
+        bool small = CompMode switch
+        {
+            "720" => true,
+            "1080" => false,
+            _ => LowEnd || (_outputs.Count > 0 && _wantSpout == null && _wantNdi == null
+                            && _outputs.All(o => o.Width <= 1280 && o.Height <= 720)),
+        };
+        return small ? (1280, 720) : (CompWidth, CompHeight);
+    }
+
+    /// <summary>Trocou a resolução: refaz as texturas da composição (as transições em andamento recomeçam do zero).</summary>
+    void ApplyCompSize()
+    {
+        var (w, h) = WantedCompSize();
+        if (w == _rw && h == _rh) return;
+        _rw = w; _rh = h;
+        for (int i = 0; i < 2; i++) { _comp[i]?.Dispose(); _work[i]?.Dispose(); }
+        _outgoing?.Dispose();
+        _outgoingUnder?.Dispose();
+        _outgoingMixed?.Dispose();
+        CreateCompTextures();
+        foreach (var t in _history.Values) t.Dispose();
+        _history.Clear();
+        DisposeGroups();
+        for (int i = 0; i < 2; i++) { _stageComp[i]?.Dispose(); _stageComp[i] = null; }
+        _panicTex?.Dispose(); _panicTex = null;
+        RestartStreams();
     }
 
     /// <summary>A placa de vídeo de alto desempenho (o Windows sabe qual é) ou, sem essa informação, a com mais memória própria.</summary>
@@ -302,12 +407,21 @@ sealed partial class Renderer : IDisposable
     {
         var defs = Interlocked.Exchange(ref _pendingDefs, null);
         if (defs == null) return;
-        foreach (var def in defs)
+        // compila (ou lê do cache) todos ao mesmo tempo, um por núcleo; só criar o shader fica neste thread
+        var codes = new (ReadOnlyMemory<byte> Code, Exception? Error)[defs.Count];
+        string profile = _psProfile;
+        Parallel.For(0, defs.Count, i =>
         {
+            try { codes[i] = (ShaderCache.Compile(defs[i].BuildSource(), "PSMain", defs[i].FilePath, profile), null); }
+            catch (Exception ex) { codes[i] = (default, ex); }
+        });
+        for (int i = 0; i < defs.Count; i++)
+        {
+            var def = defs[i];
             try
             {
-                var code = Compiler.Compile(def.BuildSource(), "PSMain", def.FilePath, "ps_5_0");
-                var ps = _device!.CreatePixelShader(code.Span);
+                if (codes[i].Error is { } compileError) throw compileError;
+                var ps = _device!.CreatePixelShader(codes[i].Code.Span);
                 if (_effects.TryGetValue(def.Id, out var old)) old.Ps.Dispose();
                 _effects[def.Id] = (def, ps);
             }
@@ -465,6 +579,7 @@ sealed partial class Renderer : IDisposable
             ColorMode = source.Lyrics != null ? 3 : fromPlayer ? (float)p!.Color : 0,
             UvScaleX = fromPlayer ? (float)p!.Width / p.TextureWidth : 1,
             UvScaleY = fromPlayer ? (float)p!.Height / p.TextureHeight : 1,
+            YuvMatrix = fromPlayer && p!.IsNv12 ? p.YuvMatrix : 0,
             // ajuste do clip (cada clip Letras do grid pode ter posição, escala e giro próprios) // padrão)
             FitMode = look.Fit,
             Zoom = look.Zoom,
@@ -489,7 +604,8 @@ sealed partial class Renderer : IDisposable
             var g = source == slot.Current || source.Gen == null ? (source.Gen = slot.Gen).Value : source.Gen.Value;
             _ctx.UpdateSubresource(in g, _genCb!);
         }
-        Pass(_psSource!, target.Rtv, source.InputSrv);
+        // NV12: a luminância vai em t0 e a cor (UV) em t1; o shader junta e converte para RGB
+        Pass(_psSource!, target.Rtv, source.InputSrv, fromPlayer && p!.IsNv12 && source.Lyrics == null ? source.UvSrv : null);
     }
 
     /// <summary>Aplica a cadeia de efeitos alternando entre as duas texturas; retorna onde ficou o resultado.</summary>
@@ -509,7 +625,7 @@ sealed partial class Renderer : IDisposable
                 {
                     _usedThisFrame.Add(run.Key);
                     if (!_history.TryGetValue(run.Key, out history))
-                        _history[run.Key] = history = new RenderTexture(_device!, CompWidth, CompHeight);
+                        _history[run.Key] = history = new RenderTexture(_device!, _rw, _rh);
                 }
                 else _history.TryGetValue(run.Key, out history); // só lê o rastro da passada principal
             }
@@ -582,7 +698,7 @@ sealed partial class Renderer : IDisposable
         if (main) _usedThisFrame.Clear();
         ctx.ClearRenderTargetView(pair[cur]!.Rtv, new Color4(0, 0, 0, 1));
         SetFrameParams(CompWidth, CompHeight, time);
-        ctx.RSSetViewport(new Viewport(CompWidth, CompHeight));
+        ctx.RSSetViewport(new Viewport(_rw, _rh));
 
         foreach (var slot in Layers)
         {
@@ -731,6 +847,7 @@ sealed partial class Renderer : IDisposable
             ApplyPendingOutputs();
             DisposeRetired();
             ApplyStreaming();
+            ApplyCompSize();
             CompilePendingEffects();
             AdoptPendingSources(now);
 

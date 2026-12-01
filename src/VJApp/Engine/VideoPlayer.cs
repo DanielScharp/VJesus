@@ -52,9 +52,21 @@ sealed unsafe class VideoPlayer : IDisposable
     public double FrameRate { get; }
     /// <summary>Câmera/dispositivo ao vivo (sem duração; sempre mostra o quadro mais novo).</summary>
     public bool IsLive { get; }
-    /// <summary>Formato da textura: B8G8R8A8 (BGRA) ou BC1/BC3/BC7 (HAP direto na GPU).</summary>
+    /// <summary>Formato da textura: B8G8R8A8 (BGRA), BC1/BC3/BC7 (HAP direto na GPU) ou R8 (luminância do NV12).</summary>
     public Format TextureFormat { get; } = Format.B8G8R8A8_UNorm;
     public HapColor Color { get; } = HapColor.Rgb;
+    /// <summary>
+    /// NV12 (Color == Nv12): o quadro vem em YUV, como sai do decoder, e a placa de vídeo converte para RGB no shader.
+    /// Converter para BGRA no processador (swscale) era a parte mais cara de tocar vídeo num PC fraco; assim a CPU só
+    /// copia (ou reduz) os planos, e sobe 1,5 byte por pixel para a placa em vez de 4.
+    /// </summary>
+    public bool IsNv12 => Color == HapColor.Nv12;
+    /// <summary>Conversão de cor para o shader (NV12): bit 0 = BT.709 (senão BT.601), bit 1 = faixa completa 0–255 (senão 16–235).</summary>
+    public int YuvMatrix => Volatile.Read(ref _yuvMatrix);
+    int _yuvMatrix;
+    /// <summary>Conversão de cor na placa de vídeo (NV12 → RGB no shader). Desligada, volta ao BGRA no processador.
+    /// Vem de Menu → Desempenho do vídeo e vale para os vídeos que começarem a tocar depois.</summary>
+    public static volatile bool GpuColor = true;
     /// <summary>Tamanho da textura (HAP arredonda para múltiplos de 4).</summary>
     public int TextureWidth { get; }
     public int TextureHeight { get; }
@@ -67,6 +79,8 @@ sealed unsafe class VideoPlayer : IDisposable
     AVCodecContext* _codec;
     SwsContext* _sws;
     int _swsFormat = -1;
+    /// <summary>Formato que o swscale entrega: BGRA ou NV12.</summary>
+    AVPixelFormat _dstFormat = AVPixelFormat.Bgra;
     /// <summary>Quadro na memória para onde vai a imagem decodificada pela placa.</summary>
     AVFrame* _swFrame;
 
@@ -301,17 +315,39 @@ sealed unsafe class VideoPlayer : IDisposable
                 Height = Math.Max(2, (int)Math.Round(SourceHeight * shrink / 2) * 2);
             }
             // a conversão de cor é criada no primeiro quadro: vindo da placa, o formato só é conhecido nessa hora
+            // PNG/WebP/TIFF com transparência (e vídeos com alpha, ex.: ProRes 4444): o BGRA já sai com o alpha
+            // do arquivo; o shader passa a usá-lo e as layers de baixo aparecem. Sem alpha, o swscale preenche 255.
+            if (!HardwareDecode && HasAlpha(_codec->pix_fmt)) Color = HapColor.Rgba;
+            // vídeo em YUV sem transparência (quase todos: H.264, HEVC, VP9, AV1, MPEG-2, câmeras): a cor é
+            // convertida na placa de vídeo. Imagens paradas, vídeos com alpha, RGB e tamanhos ímpares seguem em BGRA.
+            if (GpuColor && !IsStill && Color == HapColor.Rgb && Width % 2 == 0 && Height % 2 == 0
+                && (HardwareDecode || IsPlainYuv(_codec->pix_fmt)))
+            {
+                Color = HapColor.Nv12;
+                _dstFormat = AVPixelFormat.Nv12;
+                TextureFormat = Format.R8_UNorm;
+            }
             if (!HardwareDecode)
             {
-                _sws = sws_getContext(SourceWidth, SourceHeight, _codec->pix_fmt, Width, Height, AVPixelFormat.Bgra,
+                _sws = sws_getContext(SourceWidth, SourceHeight, _codec->pix_fmt, Width, Height, _dstFormat,
                     SWS_BILINEAR, null, null, null);
                 if (_sws == null) throw new InvalidOperationException("Formato de pixel não suportado.");
                 _swsFormat = (int)_codec->pix_fmt;
+                if (IsNv12) _yuvMatrix = ChooseMatrix(_codec->colorspace, KeepRange(_sws) || _codec->color_range == AVColorRange.Jpeg, SourceHeight);
             }
             TextureWidth = Width;
             TextureHeight = Height;
-            stride = Width * 4;
-            rows = Height;
+            if (IsNv12)
+            {
+                // um bloco só: plano Y (largura × altura) e logo depois o UV intercalado (metade × metade, 2 bytes)
+                stride = Width;
+                rows = Height + Height / 2;
+            }
+            else
+            {
+                stride = Width * 4;
+                rows = Height;
+            }
             framesBytes = stride * rows;
         }
         for (int i = 0; i < QueueSize; i++) _free.Push(new VideoFrame(framesBytes, stride, rows));
@@ -597,6 +633,50 @@ sealed unsafe class VideoPlayer : IDisposable
         }
     }
 
+    /// <summary>YUV de 3 componentes, sem alpha, sem paleta e sem RGB (yuv420p, nv12, yuvj422p, p010...): vai para o shader.</summary>
+    static bool IsPlainYuv(AVPixelFormat fmt)
+    {
+        const ulong Pal = 1UL << 1, Rgb = 1UL << 5, Alpha = 1UL << 7, Bayer = 1UL << 8, Float = 1UL << 9;
+        var desc = av_pix_fmt_desc_get(fmt);
+        return desc != null && desc->nb_components == 3 && (desc->flags & (Pal | Rgb | Alpha | Bayer | Float)) == 0;
+    }
+
+    /// <summary>
+    /// Matriz de cor do vídeo para o shader. Sem informação no arquivo, vale a regra usual: HD (720p ou mais) é BT.709,
+    /// SD é BT.601. <paramref name="full"/>: faixa completa 0–255 (câmeras, MJPEG, "yuvj"); senão 16–235.
+    /// </summary>
+    static int ChooseMatrix(AVColorSpace space, bool full, int height)
+    {
+        bool bt709 = space switch
+        {
+            AVColorSpace.Bt709 or AVColorSpace.Bt2020Ncl or AVColorSpace.Bt2020Cl => true,
+            AVColorSpace.Bt470bg or AVColorSpace.Smpte170m or AVColorSpace.Smpte240m or AVColorSpace.Fcc => false,
+            _ => height >= 720,
+        };
+        return (bt709 ? 1 : 0) | (full ? 2 : 0);
+    }
+
+    /// <summary>
+    /// YUV → NV12 sem mexer na faixa de valores: o swscale converteria 0–255 para 16–235 em alguns formatos e não em
+    /// outros; deixando igual, quem converte é o shader, sabendo qual é. Devolve true quando a faixa é a completa.
+    /// </summary>
+    static bool KeepRange(SwsContext* sws)
+    {
+        int* inv, table;
+        int srcRange, dstRange, brightness, contrast, saturation;
+        if (sws_getColorspaceDetails(sws, &inv, &srcRange, &table, &dstRange, &brightness, &contrast, &saturation) < 0) return false;
+        if (srcRange != dstRange) sws_setColorspaceDetails(sws, inv, srcRange, table, srcRange, brightness, contrast, saturation);
+        return srcRange != 0;
+    }
+
+    /// <summary>O formato de pixel tem canal alpha (rgba, ya8, pal8 com transparência, yuva...).</summary>
+    static bool HasAlpha(AVPixelFormat fmt)
+    {
+        const ulong AV_PIX_FMT_FLAG_ALPHA = 1UL << 7;
+        var desc = av_pix_fmt_desc_get(fmt);
+        return desc != null && (desc->flags & AV_PIX_FMT_FLAG_ALPHA) != 0;
+    }
+
     double PtsToSeconds(long pts) => pts == NoPts ? 0 : (pts - _startPts) * Q(_timeBase);
 
     void Deliver(AVFrame* frame, ref double dropBefore)
@@ -609,6 +689,7 @@ sealed unsafe class VideoPlayer : IDisposable
 
         var slot = AcquireSlot(t);
         if (slot == null) return;
+        var decoded = frame; // a cópia da placa não traz a informação de cor: ela é lida do quadro original
         if (frame->hw_frames_ctx != null)
         {
             // quadro decodificado na placa: copia para a memória (NV12, metade do tamanho do BGRA) e converte
@@ -621,15 +702,17 @@ sealed unsafe class VideoPlayer : IDisposable
         if (_sws == null || _swsFormat != frame->format)
         {
             if (_sws != null) sws_freeContext(_sws);
-            _sws = sws_getContext(SourceWidth, SourceHeight, (AVPixelFormat)frame->format, Width, Height, AVPixelFormat.Bgra,
+            _sws = sws_getContext(SourceWidth, SourceHeight, (AVPixelFormat)frame->format, Width, Height, _dstFormat,
                 SWS_BILINEAR, null, null, null);
             _swsFormat = frame->format;
             if (_sws == null) { lock (_lock) _free.Push(slot); return; }
+            if (IsNv12) Volatile.Write(ref _yuvMatrix, ChooseMatrix(decoded->colorspace, KeepRange(_sws) || decoded->color_range == AVColorRange.Jpeg, SourceHeight));
         }
         fixed (byte* dst = slot.Pixels)
         {
-            byte*[] dstData = [dst, null, null, null];
-            int[] dstStride = [slot.Stride, 0, 0, 0];
+            // NV12: plano Y e, logo abaixo dele no mesmo bloco, o plano UV (mesma largura em bytes)
+            byte*[] dstData = [dst, IsNv12 ? dst + Width * Height : null, null, null];
+            int[] dstStride = IsNv12 ? [Width, Width, 0, 0] : [slot.Stride, 0, 0, 0];
             byte*[] srcData = [(byte*)frame->data[0], (byte*)frame->data[1], (byte*)frame->data[2], (byte*)frame->data[3]];
             int[] srcStride = [frame->linesize[0], frame->linesize[1], frame->linesize[2], frame->linesize[3]];
             sws_scale(_sws, srcData, srcStride, 0, SourceHeight, dstData, dstStride);

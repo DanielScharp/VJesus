@@ -60,8 +60,7 @@ sealed partial class MainForm
 
     void SaveStreamSettings()
     {
-        Directory.CreateDirectory(AppDataDir);
-        File.WriteAllText(StreamSettingsPath, JsonSerializer.Serialize(_stream));
+        SafeFile.WriteAllText(StreamSettingsPath, JsonSerializer.Serialize(_stream));
     }
 
     void SendStreaming() => Send(new
@@ -90,10 +89,11 @@ sealed partial class MainForm
         {
             _remote = await RemoteServer.StartAsync(RemotePort,
                 json => BeginInvoke(() => OnRemoteMessage(json)),
-                () => (string)Invoke(() => RemoteState()));
+                RemoteSnapshot);
         }
         catch (Exception ex) { problems.Add($"Controle remoto na porta {RemotePort}: {ex.Message}"); }
 
+        _remoteState = RemoteState();
         _controlError = problems.Count > 0 ? string.Join(" · ", problems) : null;
         SendControlInfo();
     }
@@ -297,7 +297,29 @@ sealed partial class MainForm
         }),
     });
 
-    void BroadcastRemoteState() => _remote?.Broadcast(RemoteState());
+    /// <summary>Último estado mandado aos celulares. A thread do servidor só lê este texto, nunca espera a tela.</summary>
+    volatile string? _remoteState;
+
+    void BroadcastRemoteState()
+    {
+        _remoteState = RemoteState();
+        _remote?.Broadcast(_remoteState);
+    }
+
+    /// <summary>
+    /// Chamado pela thread do servidor quando um celular conecta. Antes esperava a tela (Invoke): com a tela
+    /// ocupada o celular ficava parado, e ao fechar o programa dava erro. Agora entrega o último estado na hora
+    /// e pede à tela para conferir; se algo mudou desde então, todos recebem o estado novo logo em seguida.
+    /// </summary>
+    string RemoteSnapshot()
+    {
+        BeginInvoke(() =>
+        {
+            var now = RemoteState();
+            if (now != _remoteState) { _remoteState = now; _remote?.Broadcast(now); }
+        });
+        return _remoteState ?? "{\"type\":\"state\",\"columns\":0,\"brightness\":1,\"attacks\":[],\"layers\":[]}";
+    }
 
     void OnRemoteMessage(string json)
     {

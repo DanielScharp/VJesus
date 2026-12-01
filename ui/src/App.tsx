@@ -6,7 +6,7 @@ import { PanicButton } from './PanicButton'
 import { useEffect, useState, useRef } from 'react'
 import {
   inApp, onMessage, send,
-  type Composition, type Display, type EffectDef, type EffectInstance, type Layer, type LayerPlayback, type MappingSetup, type ControlInfo, type StreamingInfo, type LiveSources, type Song, type LyricStyle, type LyricsState, type LyricScene, type StageState, type StageConfig, type AttackPreset, type OverlayState, type ServiceState, type UpdateState, type CarouselRun, type PresentationState,
+  type Composition, type Display, type EffectDef, type EffectInstance, type Layer, type MappingSetup, type ControlInfo, type StreamingInfo, type LiveSources, type Song, type LyricStyle, type LyricsState, type LyricScene, type StageState, type StageConfig, type AttackPreset, type OverlayState, type ServiceState, type UpdateState, type CarouselRun, type PresentationState,
 } from './bridge'
 import { ClipGrid } from './ClipGrid'
 import { EffectsPanel } from './EffectsPanel'
@@ -27,14 +27,23 @@ import { AttacksBar } from './AttacksBar'
 import { MappingEditor } from './MappingEditor'
 import { ControlPanel, MidiLearnLayer, StreamingPanel } from './ControlPanel'
 import { createPortal } from 'react-dom'
+import { getPreview, PreviewImg, useStats, useTempo } from './live'
 import './App.css'
 
 type Tab = 'clips' | 'mapping' | 'culto' | 'lyrics' | 'bible' | 'stage'
 
+/** Troca (ou acrescenta) uma música mantendo a ordem por título, como o programa manda a biblioteca. */
+const titleOrder = new Intl.Collator('pt-BR', { sensitivity: 'base' })
+function upsertSong(list: Song[], song: Song): Song[] {
+  const rest = list.filter((s) => s.id !== song.id)
+  let at = rest.findIndex((s) => titleOrder.compare(s.title, song.title) > 0)
+  if (at < 0) at = rest.length
+  return [...rest.slice(0, at), song, ...rest.slice(at)]
+}
+
 function App() {
   const [tab, setTab] = useState<Tab>('clips')
   const [displays, setDisplays] = useState<Display[]>([])
-  const [fps, setFps] = useState(0)
   // monitores (telão e retorno) abertos ou fechados, pelo botão da barra de cima
   const [monitorsOpen, setMonitorsOpen] = useState(() => { try { return localStorage.getItem('monitors') !== 'closed' } catch { return true } })
   // na Bíblia os monitores começam escondidos (mais espaço); abrir lá vale só enquanto estiver nela,
@@ -47,10 +56,8 @@ function App() {
     setMonitorsOpen((o) => { try { localStorage.setItem('monitors', o ? 'closed' : 'open') } catch { /* sem armazenamento */ } return !o })
   }
   // uso geral do computador (todos os programas): processador, memória RAM e memória de vídeo
-  const [sys, setSys] = useState<{ cpu: number; ram: number; vram: number; vramInfo: string }>({ cpu: -1, ram: -1, vram: -1, vramInfo: '' })
   const [comp, setComp] = useState<Composition | null>(null)
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
-  const [playback, setPlayback] = useState<LayerPlayback[]>([])
   const [brightness, setBrightness] = useState(1)
   const [speed, setSpeed] = useState(1)
   const [testCard, setTestCard] = useState(false)
@@ -58,7 +65,6 @@ function App() {
   const [library, setLibrary] = useState<EffectDef[]>([])
   const [target, setTarget] = useState(-1) // layer selecionada para efeitos (-1 = master)
   const [mapping, setMappingState] = useState<MappingSetup | null>(null)
-  const [preview, setPreview] = useState<string | null>(null)
   const [project, setProject] = useState<string | null>(null)
   const [presets, setPresets] = useState<string[]>([])
   const [notice, setNotice] = useState<string | null>(null)
@@ -69,14 +75,12 @@ function App() {
   const startLearn = (on: boolean) => { setLearn(on); if (on) setConnOpen(false) }
   const [streaming, setStreaming] = useState<StreamingInfo | null>(null)
   const [live, setLive] = useState<LiveSources | null>(null)
-  const [tempo, setTempo] = useState({ bpm: 120, beat: 0 })
   const [songs, setSongs] = useState<Song[]>([])
   const [lyricStyle, setLyricStyle] = useState<LyricStyle | null>(null)
   const [lyricsState, setLyricsState] = useState<LyricsState>({ songId: null, slide: -1, text: null, blank: false })
   const [fonts, setFonts] = useState<string[]>([])
   const [scenes, setScenes] = useState<LyricScene[]>([])
   const [stage, setStage] = useState<StageState | null>(null)
-  const [stagePreview, setStagePreview] = useState<string | null>(null)
   const [attacks, setAttacks] = useState<AttackPreset[]>([])
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [checkOpen, setCheckOpen] = useState(false)
@@ -114,6 +118,16 @@ function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  // Ctrl+Z na aba Clips: desfaz a última remoção da grade (nas caixas de texto o Ctrl+Z continua sendo do texto)
+  useEffect(() => {
+    if (tab !== 'clips') return
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e) || document.querySelector('.modal-back')) return
+      if (matches(e, 'clips.desfazer')) { e.preventDefault(); send({ type: 'undo' }) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [tab])
   const [masterVolume, setMasterVolume] = useState(1)
   const [audioInfo, setAudioInfo] = useState<{ device: string | null; error: string | null }>({ device: null, error: null })
 
@@ -126,14 +140,11 @@ function App() {
     const off = onMessage((msg) => {
       switch (msg.type) {
         case 'displays': setDisplays(msg.list); break
-        case 'stats': setFps(msg.fps); setSys({ cpu: msg.cpu ?? -1, ram: msg.ram ?? -1, vram: msg.vram ?? -1, vramInfo: msg.vramInfo ?? '' }); break
         case 'composition': setComp({ columns: msg.columns, columnNames: msg.columnNames, layers: msg.layers, masterEffects: msg.masterEffects, decks: msg.decks, currentDeck: msg.currentDeck }); break
         case 'effects': setLibrary(msg.list); break
         case 'thumb': setThumbs((t) => ({ ...t, [msg.path]: msg.data })); break
-        case 'playback': setPlayback(msg.layers); setTempo({ bpm: msg.bpm, beat: msg.beat }); break
         case 'tempo': setMasterVolume(msg.masterVolume); setAudioInfo({ device: msg.audioDevice, error: msg.audioError }); break
         case 'mapping': setMappingState(msg.mapping); break
-        case 'preview': setPreview(msg.data); break
         case 'error': setError(msg.message); break
         case 'notice': setNotice(msg.message); setTimeout(() => setNotice(null), 2500); break
         case 'project': setProject(msg.name); break
@@ -142,10 +153,13 @@ function App() {
         case 'streaming': setStreaming(msg); break
         case 'liveSources': setLive(msg); break
         case 'lyricsLibrary': setSongs(msg.songs); setLyricStyle(msg.style); setScenes(msg.scenes ?? []); break
+        case 'lyricsSong': setSongs((list) => upsertSong(list, msg.song)); break
+        case 'lyricsSongRemoved': setSongs((list) => list.filter((s) => s.id !== msg.id)); break
+        case 'lyricsScenes': setLyricStyle(msg.style); setScenes(msg.scenes ?? []); break
+        case 'appearance': document.documentElement.classList.toggle('contraste', msg.highContrast); break
         case 'lyricsState': setLyricsState(msg); break
         case 'fonts': setFonts(msg.list); injectFontFaces(msg.faces); break
         case 'stage': setStage(msg); break
-        case 'stagePreview': setStagePreview(msg.data); break
         case 'attacks': setAttacks(msg.list); break
         case 'overlay': setOverlay(msg); break
         case 'service': setService(msg); break
@@ -190,12 +204,10 @@ function App() {
   }
 
   // a prévia do telão é gerada no tamanho da maior imagem dela que está na tela (menor = mais leve)
-  const previewRef = useRef<string | null>(null)
-  previewRef.current = preview
   useEffect(() => {
     let last = 0
     const measure = () => {
-      const src = previewRef.current
+      const src = getPreview()
       if (!src) return
       let w = 0
       document.querySelectorAll('img').forEach((img) => { if (img.src === src) w = Math.max(w, img.getBoundingClientRect().width) })
@@ -227,10 +239,10 @@ function App() {
           <button className={`monitors-btn ${showMonitors ? 'active-soft' : ''}`} onClick={toggleMonitors} title="Mostrar ou esconder os monitores (telão e retorno), que aparecem em todas as abas">🖥</button>
           <PanicButton />
           <UpdateBadge update={update} />
-          <TempoBar bpm={tempo.bpm} beat={tempo.beat} />
+          <LiveTempoBar />
         </div>
         <span className="stats" title="Quadros por segundo da composição 1920×1080">
-          {inApp ? <><span className="stats-fps"><b>{fps.toFixed(2)}</b> fps · 1920×1080</span><span className="stats-usage"><UsageStat label="CPU" value={sys.cpu} title="Processador: uso geral do computador (todos os programas)" /><UsageStat label="RAM" value={sys.ram} title="Memória RAM: uso geral do computador" /><UsageStat label="VRAM" value={sys.vram} title={sys.vramInfo || 'Memória de vídeo: uso geral'} /></span></> : 'fora do app (só UI)'}
+          {inApp ? <LiveStats /> : 'fora do app (só UI)'}
         </span>
       </header>
 
@@ -257,10 +269,10 @@ function App() {
 
       {(tab === 'clips' || tab === 'culto') && <PresentationBar list={presentations} keys={tab === 'clips'} clickerGlobal={clickerGlobal} />}
 
-      <MonitorsBar preview={preview} stagePreview={stagePreview} stage={stage} lyrics={lyricsState} comp={comp} displays={displays} open={showMonitors} />
+      <MonitorsBar stage={stage} lyrics={lyricsState} comp={comp} displays={displays} open={showMonitors} />
 
       {tab === 'stage' && stage && (
-        <StagePage state={stage} displays={displays} preview={stagePreview} onConfig={(config: StageConfig) => {
+        <StagePage state={stage} displays={displays} onConfig={(config: StageConfig) => {
           setStage({ ...stage, config })
           send({ type: 'stageConfig', config })
         }} />
@@ -270,17 +282,17 @@ function App() {
         <div className="check-bar"><button onClick={() => setCheckOpen(true)}>✔ Checar antes do culto</button><span className="meta">Confere roteiro, arquivos, vídeos, telas, apresentações e som de uma vez.</span></div>
       )}
       {tab === 'culto' && (
-        <CultoPage service={service} songs={songs} comp={comp} state={lyricsState} preview={preview} thumbs={thumbs} overlay={overlay} timer={stage?.timer ?? null} fonts={fonts} />
+        <CultoPage service={service} songs={songs} comp={comp} state={lyricsState} thumbs={thumbs} overlay={overlay} timer={stage?.timer ?? null} fonts={fonts} />
       )}
 
       {tab === 'lyrics' && (
-        <LyricsPage songs={songs} style={lyricStyle} scenes={scenes} onStyleLocal={setLyricStyle} onScenesLocal={setScenes} state={lyricsState} fonts={fonts} preview={preview} comp={comp} />
+        <LyricsPage songs={songs} style={lyricStyle} scenes={scenes} onStyleLocal={setLyricStyle} onScenesLocal={setScenes} state={lyricsState} fonts={fonts} comp={comp} />
       )}
 
       {tab === 'bible' && <BiblePage scenes={scenes} comp={comp} service={service} />}
 
       {tab === 'mapping' && (mapping
-        ? <MappingEditor mapping={mapping} onChange={setMapping} displays={displays} preview={preview} comp={comp}
+        ? <MappingEditor mapping={mapping} onChange={setMapping} displays={displays} comp={comp}
             testCard={testCard} onTestCard={setTestCard} presets={presets} />
         : <div className="meta">Conectando ao motor…</div>)}
 
@@ -290,7 +302,7 @@ function App() {
             <div className="clips-center" ref={centerRef}>
           {comp && <ActiveEffectsBar comp={comp} library={library} onToggle={toggleEffect} onShow={setTarget} />}
           {comp ? (
-            <ClipGrid comp={comp} thumbs={thumbs} playback={playback} onLayerChange={changeLayer}
+            <ClipGrid comp={comp} thumbs={thumbs} onLayerChange={changeLayer}
               selected={target} onSelect={setTarget} live={live}
               library={library} onToggleEffect={toggleEffect} carousels={carousels} displays={displays} fonts={fonts} />
           ) : (
@@ -334,7 +346,7 @@ function App() {
                   <button className={`small ${target < 0 ? 'active' : ''}`} onClick={() => setTarget(-1)}>Efeitos do master</button>
                 </div>
                 {comp && <EffectChips chain={comp.masterEffects} target={-1} library={library} onToggle={toggleEffect} />}
-                {preview && <img className="preview" src={preview} alt="Preview da composição" />}
+                <PreviewImg className="preview" alt="Preview da composição" />
                 <label data-address="/composition/video/brightness">
                   Brilho <output>{brightness.toFixed(2)}</output>
                   <input type="range" min={0} max={1.5} step={0.01} value={brightness}
@@ -369,6 +381,18 @@ function App() {
 export default App
 
 /** Uso (CPU, RAM, VRAM) ao lado do FPS: amarelo a partir de 70%, vermelho a partir de 85%. */
+/** BPM e luzes da batida: se redesenha sozinho com a batida, sem mexer no resto da tela. */
+function LiveTempoBar() {
+  const tempo = useTempo()
+  return <TempoBar bpm={tempo.bpm} beat={tempo.beat} />
+}
+
+/** FPS e uso do computador (uma vez por segundo), sem redesenhar a tela inteira. */
+function LiveStats() {
+  const { fps, cpu, ram, vram, vramInfo } = useStats()
+  return <><span className="stats-fps"><b>{fps.toFixed(2)}</b> fps · 1920×1080</span><span className="stats-usage"><UsageStat label="CPU" value={cpu} title="Processador: uso geral do computador (todos os programas)" /><UsageStat label="RAM" value={ram} title="Memória RAM: uso geral do computador" /><UsageStat label="VRAM" value={vram} title={vramInfo || 'Memória de vídeo: uso geral'} /></span></>
+}
+
 function UsageStat({ label, value, title }: { label: string; value: number; title: string }) {
   if (value < 0) return null
   const level = value >= 85 ? 'high' : value >= 70 ? 'mid' : ''

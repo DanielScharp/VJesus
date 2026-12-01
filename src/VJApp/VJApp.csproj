@@ -40,6 +40,11 @@
     <None Include="Shaders\**\*.hlsl" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- o teste do motor de vídeo (tests/VJApp.EngineTests) usa as classes internas -->
+    <InternalsVisibleTo Include="VJApp.EngineTests" />
+  </ItemGroup>
+
   <!-- Compila a UI React (ui/) e copia o resultado para a pasta "ui" ao lado do exe.
        Use -p:SkipUi=true para pular quando estiver usando o servidor do Vite (VJ_UI_DEV=1). -->
   <Target Name="BuildUi" BeforeTargets="Build" Condition="'$(SkipUi)' != 'true'">

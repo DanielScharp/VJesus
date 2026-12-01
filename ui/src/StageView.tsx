@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { StageElement, StageState, StageTimer } from './bridge'
 import { RichText } from './RichText'
+import { useStagePreview } from './live'
 
 export const STAGE_ELEMENTS: { id: string; name: string }[] = [
   { id: 'current', name: 'Slide atual' },
@@ -43,12 +44,15 @@ type Props = {
   selected?: string | null
   onSelect?: (id: string) => void
   onMove?: (id: string, el: StageElement) => void
-  /** Imagem do telão (preview da composição), para o item "Telão". */
+  /** Imagem do telão (preview da composição), para o item "Telão". Sem ela, usa a que chega ao vivo. */
   preview?: string | null
 }
 
 /** A tela de retorno: usada em tela cheia na janela dos músicos e em miniatura no editor. */
-export function StageView({ state, editable, selected, onSelect, onMove, preview }: Props) {
+export function StageView({ state, editable, selected, onSelect, onMove, preview: previewProp }: Props) {
+  // a imagem chega ~15 vezes por segundo: só esta tela se redesenha com ela, não a aba inteira
+  const livePreview = useStagePreview()
+  const preview = previewProp !== undefined ? previewProp : livePreview
   const { config, live, timer, alert, message, program } = state
   const programEl = config.elements['program']
   // imagem do telão em tela cheia: a letra sai; relógio, cronômetro, alerta e mensagem ficam por cima

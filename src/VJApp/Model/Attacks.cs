@@ -57,18 +57,8 @@ sealed class AttackLibrary
 
     public static AttackLibrary LoadOrDefault(string path)
     {
-        try
-        {
-            if (File.Exists(path) && JsonSerializer.Deserialize<AttackLibrary>(File.ReadAllText(path), JsonOptions) is { } lib)
-                return lib;
-        }
-        catch { }
-        return new AttackLibrary();
+        return SafeFile.Load(path, t => JsonSerializer.Deserialize<AttackLibrary>(t, JsonOptions), "lista de ataques") ?? new AttackLibrary();
     }
 
-    public void Save(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
-    }
+    public void Save(string path) => SafeFile.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
 }

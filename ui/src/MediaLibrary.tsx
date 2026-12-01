@@ -365,7 +365,7 @@ function MediaCard({ item, thumb, frames, editing, onEdit, suggestions, onPick, 
         ))}
         <button className="small tag-btn" title="Marcar com tags" onClick={(e) => { e.stopPropagation(); onEdit(!editing) }}>#</button>
         <button className="small tag-btn view-btn" title="Ver aqui (sem ir para o telão)" onClick={(e) => { e.stopPropagation(); setViewing(true) }}>👁</button>
-        <button className="small tag-btn" title="Mostrar no Explorer" onClick={(e) => { e.stopPropagation(); send({ type: 'libraryReveal', path: item.path }) }}>📂</button>
+        <button className="small tag-btn reveal-btn" title="Mostrar o arquivo na pasta (Explorador de Arquivos do Windows)" onClick={(e) => { e.stopPropagation(); send({ type: 'libraryReveal', path: item.path }) }}>📂</button>
       </div>
       {viewing && <ClipViewer path={item.path} onClose={() => setViewing(false)} />}
       {editing && (

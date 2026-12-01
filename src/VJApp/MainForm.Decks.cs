@@ -41,6 +41,13 @@ sealed partial class MainForm
             {
                 int col = Int("column", -1);
                 if (_comp.Columns <= 1 || col < 0 || col >= _comp.Columns) return;
+                {
+                    // desfazer: devolve a coluna com os clips no mesmo lugar, na mesma aba
+                    var deckId = _comp.Current.Id;
+                    var removed = _comp.Layers.Select(l => l.Clips[col]).ToArray();
+                    var colName = col < _comp.ColumnNames.Count ? _comp.ColumnNames[col] : null;
+                    PushUndo($"Remover coluna {col + 1}", () => RestoreColumn(deckId, col, removed, colName));
+                }
                 for (int i = 0; i < _comp.Layers.Count; i++)
                 {
                     var l = _comp.Layers[i];
@@ -93,6 +100,18 @@ sealed partial class MainForm
                 int i = Int("index", -1);
                 if (_comp.Decks.Count <= 1 || i < 0 || i >= _comp.Decks.Count) return;
                 _comp.StoreDeck();
+                {
+                    var gone = Clone(_comp.Decks[i]);
+                    int at = i;
+                    ToTrash("deck", "Aba da grade: " + gone.Name, gone);
+                    PushUndo($"Apagar a aba \"{gone.Name}\"", () =>
+                    {
+                        // tira da lixeira a mesma aba (se ainda estiver lá) e põe de volta no lugar
+                        var t = _trash.Items.FirstOrDefault(x => x.Kind == "deck" && x.Label == "Aba da grade: " + gone.Name);
+                        if (t != null) { _trash.Items.Remove(t); try { _trash.Save(TrashBin.DefaultPath); } catch { } SendTrash(); }
+                        RestoreDeck(Clone(gone), at);
+                    });
+                }
                 // clips tocando dessa aba param
                 var id = _comp.Decks[i].Id;
                 for (int k = 0; k < _comp.Layers.Count; k++)
@@ -114,6 +133,28 @@ sealed partial class MainForm
                 break;
             }
         }
+        CompositionChanged();
+    }
+
+    /// <summary>Desfaz a remoção de uma coluna: reinsere os clips e o nome dela na aba de onde saiu.</summary>
+    void RestoreColumn(string deckId, int col, Clip?[] clips, string? name)
+    {
+        _comp.StoreDeck();
+        var deck = _comp.Decks.FirstOrDefault(d => d.Id == deckId) ?? throw new InvalidOperationException("a aba não existe mais");
+        if (deck.Clips.Count != clips.Length) throw new InvalidOperationException("o número de layers mudou depois");
+        col = Math.Clamp(col, 0, deck.Columns);
+        bool open = _comp.Current.Id == deckId;
+        for (int i = 0; i < deck.Clips.Count; i++)
+        {
+            var row = deck.Clips[i];
+            deck.Clips[i] = [.. row.Take(col), clips[i], .. row.Skip(col)];
+            // a coluna tocando anda uma casa para a direita
+            if (open && _comp.Layers[i].Active >= col && _comp.Layers[i].ActiveDeck == deckId) _comp.Layers[i].Active++;
+        }
+        while (deck.ColumnNames.Count < col) deck.ColumnNames.Add(null);
+        deck.ColumnNames.Insert(col, name);
+        deck.Columns++;
+        _comp.LoadDeck(_comp.CurrentDeck);
         CompositionChanged();
     }
 }

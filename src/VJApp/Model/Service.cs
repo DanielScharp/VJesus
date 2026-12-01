@@ -95,19 +95,11 @@ sealed class ServiceLibrary
 
     public static ServiceLibrary LoadOrDefault(string path)
     {
-        try
-        {
-            if (File.Exists(path) && JsonSerializer.Deserialize<ServiceLibrary>(File.ReadAllText(path), JsonOptions) is { } lib) return lib;
-        }
-        catch { /* arquivo corrompido: começa do zero */ }
-        return new ServiceLibrary();
+        return SafeFile.Load(path, t => JsonSerializer.Deserialize<ServiceLibrary>(t, JsonOptions), "lista de cultos") ?? new ServiceLibrary();
     }
 
     public void Save(string path)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(this, JsonOptions));
-        File.Move(tmp, path, overwrite: true);
+        SafeFile.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
     }
 }

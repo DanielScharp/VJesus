@@ -1,4 +1,5 @@
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -21,6 +22,8 @@ sealed partial class MainForm
         public string Host { get; set; } = "127.0.0.1";
         public int Port { get; set; } = 8091;
         public string Token { get; set; } = "";
+        /// <summary>No arquivo: o token protegido pelo Windows (DPAPI, só este usuário deste PC consegue ler).</summary>
+        public string? TokenProtegido { get; set; }
     }
 
     static string HolyricsPath => Path.Combine(AppDataDir, "holyrics.json");
@@ -38,8 +41,32 @@ sealed partial class MainForm
 
     static HolyricsSettings LoadHolyrics()
     {
-        try { return File.Exists(HolyricsPath) ? JsonSerializer.Deserialize<HolyricsSettings>(File.ReadAllText(HolyricsPath)) ?? new() : new(); }
+        try
+        {
+            if (!File.Exists(HolyricsPath)) return new();
+            var s = JsonSerializer.Deserialize<HolyricsSettings>(File.ReadAllText(HolyricsPath)) ?? new();
+            if (!string.IsNullOrEmpty(s.TokenProtegido))
+            {
+                try { s.Token = Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(s.TokenProtegido), null, DataProtectionScope.CurrentUser)); }
+                catch { s.Token = ""; } // arquivo copiado de outro PC/usuário: o token precisa ser digitado de novo
+            }
+            else if (!string.IsNullOrEmpty(s.Token)) SaveHolyrics(s); // versão antiga com o token em texto puro: protege agora
+            s.TokenProtegido = null;
+            return s;
+        }
         catch { return new(); }
+    }
+
+    /// <summary>Grava sem o token em texto puro: só a versão protegida pelo Windows vai para o arquivo.</summary>
+    static void SaveHolyrics(HolyricsSettings s)
+    {
+        var file = new HolyricsSettings
+        {
+            Enabled = s.Enabled, Host = s.Host, Port = s.Port, Token = "",
+            TokenProtegido = string.IsNullOrEmpty(s.Token) ? null
+                : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(s.Token), null, DataProtectionScope.CurrentUser)),
+        };
+        try { SafeFile.WriteAllText(HolyricsPath, JsonSerializer.Serialize(file)); } catch { }
     }
 
     void OnHolyricsMessage(string type, JsonNode msg)
@@ -48,8 +75,9 @@ sealed partial class MainForm
         s.Host = string.IsNullOrWhiteSpace(s.Host) ? "127.0.0.1" : s.Host.Trim();
         s.Token = s.Token?.Trim() ?? "";
         s.Port = Math.Clamp(s.Port, 1, 65535);
+        s.TokenProtegido = null;
         _holyrics = s;
-        try { File.WriteAllText(HolyricsPath, JsonSerializer.Serialize(s)); } catch { }
+        SaveHolyrics(s);
         StartHolyrics();
     }
 

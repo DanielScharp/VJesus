@@ -130,9 +130,9 @@ partial class Renderer
         _factory = adapter.GetParent<IDXGIFactory2>();
 
         _vsSlice = _device.CreateVertexShader(sliceVsCode);
-        _psSlice = _device.CreatePixelShader(Vortice.D3DCompiler.Compiler.Compile(src, "PSSlice", path, "ps_5_0").Span);
-        _psMask = _device.CreatePixelShader(Vortice.D3DCompiler.Compiler.Compile(src, "PSMask", path, "ps_5_0").Span);
-        _psBlit = _device.CreatePixelShader(Vortice.D3DCompiler.Compiler.Compile(src, "PSBlit", path, "ps_5_0").Span);
+        _psSlice = _device.CreatePixelShader(ShaderCache.Compile(src, "PSSlice", path, _psProfile).Span);
+        _psMask = _device.CreatePixelShader(ShaderCache.Compile(src, "PSMask", path, _psProfile).Span);
+        _psBlit = _device.CreatePixelShader(ShaderCache.Compile(src, "PSBlit", path, _psProfile).Span);
         _sliceLayout = _device.CreateInputLayout(
         [
             new InputElementDescription("POSITION", 0, Format.R32G32_Float, 0, 0),
@@ -327,7 +327,7 @@ partial class Renderer
         }
         if (!Layers.Any(s => s.ToStage && s.Opacity > 0 && (s.Current is { Ready: true } || s.TransitionActive))) return;
         if (Environment.TickCount64 - _stagePreview!.Last < PreviewIntervalMs && !_stagePreview.Pending) return; // só compõe quando vai usar
-        for (int i = 0; i < 2; i++) _stageComp[i] ??= new RenderTexture(_device!, CompWidth, CompHeight);
+        for (int i = 0; i < 2; i++) _stageComp[i] ??= new RenderTexture(_device!, _rw, _rh);
         int r = Compose(time, _stageComp, s => s.ToStage, main: false);
         RunPreview(_stagePreview, _stageComp[r]!, time, StagePreview);
     }

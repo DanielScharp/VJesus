@@ -58,24 +58,16 @@ sealed class StageConfig
 
     public static StageConfig LoadOrDefault(string path)
     {
-        try
+        if (SafeFile.Load(path, t => JsonSerializer.Deserialize<StageConfig>(t, JsonOptions), "tela de retorno") is { } c)
         {
-            if (File.Exists(path) && JsonSerializer.Deserialize<StageConfig>(File.ReadAllText(path), JsonOptions) is { } c)
-            {
-                // elementos novos que ainda não existiam no arquivo
-                foreach (var (k, v) in DefaultElements()) c.Elements.TryAdd(k, v);
-                return c;
-            }
+            // elementos novos que ainda não existiam no arquivo
+            foreach (var (k, v) in DefaultElements()) c.Elements.TryAdd(k, v);
+            return c;
         }
-        catch { }
         return new StageConfig();
     }
 
-    public void Save(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
-    }
+    public void Save(string path) => SafeFile.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
 }
 
 /// <summary>Cronômetro/contagem regressiva da tela de retorno (a UI calcula o tempo pelo relógio do PC).</summary>

@@ -13,8 +13,7 @@ sealed partial class MainForm
         if (type != "shortcutsSave") return;
         try
         {
-            Directory.CreateDirectory(AppDataDir);
-            File.WriteAllText(ShortcutsPath, msg["shortcuts"]?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) ?? "{}");
+            SafeFile.WriteAllText(ShortcutsPath, msg["shortcuts"]?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) ?? "{}");
         }
         catch (Exception ex) { Send(new { type = "error", message = $"Não consegui salvar os atalhos: {ex.Message}" }); }
     }

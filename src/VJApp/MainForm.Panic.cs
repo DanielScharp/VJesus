@@ -91,7 +91,7 @@ sealed partial class MainForm
                 s.Size = Math.Clamp(s.Size, 0.1f, 1);
                 if (s.Background is not ("cor" or "video" or "fundo")) s.Background = "cor";
                 _panic = s;
-                try { File.WriteAllText(PanicPath, JsonSerializer.Serialize(_panic)); } catch { }
+                try { SafeFile.WriteAllText(PanicPath, JsonSerializer.Serialize(_panic)); } catch { }
                 ApplyPanicMedia();
                 if (_panicOn) _panicFeed.ShowImage(PanicImage(), 0.15f); // atualiza o que está no ar
                 SendPanic();
@@ -106,7 +106,7 @@ sealed partial class MainForm
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 _panic.Video = dlg.FileName;
                 _panic.Background = "video";
-                try { File.WriteAllText(PanicPath, JsonSerializer.Serialize(_panic)); } catch { }
+                try { SafeFile.WriteAllText(PanicPath, JsonSerializer.Serialize(_panic)); } catch { }
                 ApplyPanicMedia();
                 if (_panicOn) _panicFeed.ShowImage(PanicImage(), 0.15f);
                 SendPanic();
@@ -121,7 +121,7 @@ sealed partial class MainForm
                 };
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 _panic.Image = dlg.FileName;
-                try { File.WriteAllText(PanicPath, JsonSerializer.Serialize(_panic)); } catch { }
+                try { SafeFile.WriteAllText(PanicPath, JsonSerializer.Serialize(_panic)); } catch { }
                 if (_panicOn) _panicFeed.ShowImage(PanicImage(), 0.15f);
                 SendPanic();
                 break;

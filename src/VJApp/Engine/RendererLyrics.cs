@@ -70,8 +70,8 @@ partial class Renderer
 
     void InitLyrics(string src, string path)
     {
-        _vsSprite = _device!.CreateVertexShader(Vortice.D3DCompiler.Compiler.Compile(src, "VSSprite", path, "vs_5_0").Span);
-        _psSprite = _device.CreatePixelShader(Vortice.D3DCompiler.Compiler.Compile(src, "PSSprite", path, "ps_5_0").Span);
+        _vsSprite = _device!.CreateVertexShader(ShaderCache.Compile(src, "VSSprite", path, _vsProfile).Span);
+        _psSprite = _device.CreatePixelShader(ShaderCache.Compile(src, "PSSprite", path, _psProfile).Span);
         _spriteCb = CreateCb<SpriteParams>();
         // mistura "por cima" (resultado fica pré-multiplicado; o PSSource desfaz com ColorMode 3)
         var desc = new BlendDescription();
@@ -113,9 +113,10 @@ partial class Renderer
     void UpdateLyrics(LayerSource source, double now, float time)
     {
         var gpu = source.LyricsGpu ??= new LyricsGpu();
-        gpu.Target ??= new RenderTexture(_device!, LyricsFeed.Width, LyricsFeed.Height);
+        if (gpu.Target != null && (gpu.Target.Width != _rw || gpu.Target.Height != _rh)) { gpu.Target.Dispose(); gpu.Target = null; }
+        gpu.Target ??= new RenderTexture(_device!, _rw, _rh); // no tamanho real da composição
         _ctx!.ClearRenderTargetView(gpu.Target.Rtv, new Color4(0, 0, 0, 0));
-        DrawFeed(source.Lyrics!, gpu, gpu.Target.Rtv, now, time);
+        DrawFeed(source.Lyrics!, gpu, gpu.Target, now, time);
         gpu.Drawn = true;
     }
 
@@ -132,18 +133,18 @@ partial class Renderer
         if (text && Overlay is { } feed)
         {
             if (OverlayBackground) _ctx!.ClearRenderTargetView(target.Rtv, new Color4(0, 0, 0, 1));
-            DrawFeed(feed, _overlayGpu, target.Rtv, now, time);
+            DrawFeed(feed, _overlayGpu, target, now, time);
         }
         // tela de pânico: por cima de absolutamente tudo (vídeos, letra, avisos e ataques)
         DrawPanicMedia(target);
-        if (Panic is { } panic) DrawFeed(panic, _panicGpu, target.Rtv, now, time);
+        if (Panic is { } panic) DrawFeed(panic, _panicGpu, target, now, time);
     }
 
     /// <summary>Tela de pânico (logo ou cor) que cobre o telão inteiro na hora.</summary>
     public volatile LyricsFeed? Panic;
     readonly LyricsGpu _panicGpu = new();
 
-    void DrawFeed(LyricsFeed feed, LyricsGpu gpu, ID3D11RenderTargetView target, double now, float time)
+    void DrawFeed(LyricsFeed feed, LyricsGpu gpu, RenderTexture targetTex, double now, float time)
     {
         // slide novo: o atual começa a sair e o novo a entrar
         var (version, frame) = feed.Snapshot();
@@ -163,6 +164,7 @@ partial class Renderer
         }
 
         var ctx = _ctx!;
+        var target = targetTex.Rtv;
         if (feed.Kinetic is { } kinetic)
         {
             // animação de letra ao vivo: a imagem inteira vem da página que desenha a animação
@@ -172,7 +174,7 @@ partial class Renderer
             if (kinetic.Srv == null) return;
             ctx.PSSetShaderResource(0, null!);
             ctx.OMSetRenderTargets(target);
-            ctx.RSSetViewport(new Viewport(LyricsFeed.Width, LyricsFeed.Height));
+            ctx.RSSetViewport(new Viewport(targetTex.Width, targetTex.Height)); // posições em 1920×1080, alvo no tamanho real
             ctx.OMSetBlendState(_alphaBlend);
             SetFrameParams(LyricsFeed.Width, LyricsFeed.Height, time);
             ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
@@ -190,7 +192,7 @@ partial class Renderer
         if (gpu.Current is not { Frame.Empty: false } && gpu.Leaving.Count == 0) return; // nada para desenhar
         ctx.PSSetShaderResource(0, null!);
         ctx.OMSetRenderTargets(target);
-        ctx.RSSetViewport(new Viewport(LyricsFeed.Width, LyricsFeed.Height));
+        ctx.RSSetViewport(new Viewport(targetTex.Width, targetTex.Height));
         ctx.OMSetBlendState(_alphaBlend);
         SetFrameParams(LyricsFeed.Width, LyricsFeed.Height, time);
         ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);

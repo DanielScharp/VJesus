@@ -42,7 +42,7 @@ sealed partial class MainForm
     void SetClickerGlobal(bool on)
     {
         _clickerGlobal = on;
-        try { Directory.CreateDirectory(AppDataDir); File.WriteAllText(ClickerPath, JsonSerializer.Serialize(new { global = on })); } catch { }
+        try { Directory.CreateDirectory(AppDataDir); SafeFile.WriteAllText(ClickerPath, JsonSerializer.Serialize(new { global = on })); } catch { }
         SendPresentations();
     }
 

@@ -41,6 +41,8 @@ sealed class LayerSource(SourceKind kind, VideoPlayer? player, string? spoutSend
 
     /// <summary>Textura de entrada para o shader (do vídeo ou do Spout).</summary>
     public ID3D11ShaderResourceView? InputSrv => LyricsGpu?.Target?.Srv ?? Spout?.Srv ?? Ndi?.Srv ?? Live?.Srv ?? _video?.Srv;
+    /// <summary>Segunda textura do vídeo NV12 (cor, UV); null nos outros formatos.</summary>
+    public ID3D11ShaderResourceView? UvSrv => _video?.UvSrv;
 
     /// <summary>Pronta para desenhar? (vídeo precisa do primeiro quadro, Spout precisa do sender)</summary>
     public bool Ready => Kind != SourceKind.Video || ShownFrame != null || Spout?.Srv != null || Ndi?.Srv != null || Live?.Srv != null || LyricsGpu?.Drawn == true;
@@ -87,8 +89,10 @@ sealed class SharedVideo
     int _refs;
     long _updated = -1;
     public VideoFrame? ShownFrame;
-    ID3D11Texture2D? _texture;
+    ID3D11Texture2D? _texture, _uvTexture;
     public ID3D11ShaderResourceView? Srv;
+    /// <summary>NV12: a cor (U e V intercalados) em metade da largura e da altura; o Srv tem só a luminância (Y).</summary>
+    public ID3D11ShaderResourceView? UvSrv;
 
     SharedVideo(VideoPlayer player) => _player = player;
 
@@ -106,6 +110,13 @@ sealed class SharedVideo
             _player.TextureFormat, (uint)_player.TextureWidth, (uint)_player.TextureHeight, 1, 1,
             BindFlags.ShaderResource, ResourceUsage.Default, CpuAccessFlags.None));
         Srv = device.CreateShaderResourceView(_texture);
+        if (_player.IsNv12)
+        {
+            _uvTexture = device.CreateTexture2D(new Texture2DDescription(
+                Vortice.DXGI.Format.R8G8_UNorm, (uint)_player.TextureWidth / 2, (uint)_player.TextureHeight / 2, 1, 1,
+                BindFlags.ShaderResource, ResourceUsage.Default, CpuAccessFlags.None));
+            UvSrv = device.CreateShaderResourceView(_uvTexture);
+        }
     }
 
     public unsafe void Update(ID3D11DeviceContext ctx)
@@ -118,7 +129,12 @@ sealed class SharedVideo
         // UpdateSubresource deixa o driver copiar quando a placa estiver livre: com Map(WriteDiscard) o
         // processador esperava a placa a cada quadro de cada layer, e com várias layers isso somava.
         fixed (byte* src = frame.Pixels)
+        {
             ctx.UpdateSubresource(_texture, 0, null, (IntPtr)src, (uint)frame.Stride, 0);
+            // NV12: o plano UV vem logo depois do Y, com a mesma largura em bytes (metade dos pixels × 2 bytes)
+            if (_uvTexture != null)
+                ctx.UpdateSubresource(_uvTexture, 0, null, (IntPtr)(src + _player.TextureWidth * _player.TextureHeight), (uint)frame.Stride, 0);
+        }
     }
 
     public void Release()
@@ -127,6 +143,8 @@ sealed class SharedVideo
         Open.Remove(_player);
         Srv?.Dispose();
         _texture?.Dispose();
+        UvSrv?.Dispose();
+        _uvTexture?.Dispose();
         Task.Run(_player.Dispose);
     }
 }

@@ -1,10 +1,9 @@
 import { send, type Composition, type Display, type LyricsState, type StageState } from './bridge'
 import { stripTags } from './lyrics'
 import { StageView } from './StageView'
+import { PreviewImg } from './live'
 
 type Props = {
-  preview: string | null
-  stagePreview: string | null
   stage: StageState | null
   lyrics: LyricsState
   comp: Composition | null
@@ -17,7 +16,7 @@ type Props = {
  * Monitores do operador, visíveis em todas as abas: o que está no TELÃO (a composição que vai para
  * as telas) e o que está no RETORNO (a mesma tela que os músicos veem), com o resumo do que está no ar.
  */
-export function MonitorsBar({ preview, stagePreview, stage, lyrics, comp, displays, open }: Props) {
+export function MonitorsBar({ stage, lyrics, comp, displays, open }: Props) {
 
   // o que está tocando agora em cada layer (de cima para baixo)
   const playing = comp
@@ -42,7 +41,7 @@ export function MonitorsBar({ preview, stagePreview, stage, lyrics, comp, displa
           <div className="monitor">
             <div className="monitor-head"><span className="onair">NO AR</span> TELÃO</div>
             <div className="monitor-screen" style={{ aspectRatio: '16 / 9' }}>
-              {preview ? <img src={preview} alt="Telão" /> : <span className="meta">sem imagem</span>}
+              <PreviewImg alt="Telão" fallback={<span className="meta">sem imagem</span>} />
             </div>
             <div className="monitor-info">
               {playing.length ? playing.map((p) => <div key={p}>{p}</div>) : <div>Nenhuma layer tocando</div>}
@@ -61,7 +60,7 @@ export function MonitorsBar({ preview, stagePreview, stage, lyrics, comp, displa
               {stageDisplay && stage?.config.enabled && <span className="meta"> · {stageDisplay.name}</span>}
             </div>
             <div className="monitor-screen" style={{ aspectRatio: String(stageAspect) }}>
-              {stage ? <StageView state={stage} preview={stagePreview} /> : null}
+              {stage ? <StageView state={stage} /> : null}
             </div>
             <div className="monitor-info">
               {stage && (

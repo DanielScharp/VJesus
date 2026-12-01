@@ -32,6 +32,21 @@ sealed partial class MainForm
             }
             case "layerRemove":
                 if (n <= 1 || at < 0 || at >= n) return;
+                {
+                    // desfazer: a layer volta no mesmo lugar, com os clips de todas as abas e os efeitos
+                    _comp.StoreDeck();
+                    var gone = Clone(_comp.Layers[at]);
+                    var rows = _comp.Decks.ToDictionary(d => d.Id, d => at < d.Clips.Count ? (Clip?[])d.Clips[at].Clone() : new Clip?[d.Columns]);
+                    int pos = at;
+                    PushUndo($"Remover a layer \"{gone.Name}\"", () =>
+                    {
+                        if (_comp.Layers.Count >= Composition.MaxLayers) throw new InvalidOperationException($"já são {Composition.MaxLayers} layers");
+                        var back = Enumerable.Range(0, _comp.Layers.Count).ToList();
+                        int p = Math.Clamp(pos, 0, back.Count);
+                        back.Insert(p, -1);
+                        ApplyLayerOrder(back, newIndex: p, restored: (Clone(gone), rows));
+                    });
+                }
                 map.RemoveAt(at);
                 ApplyLayerOrder(map);
                 break;
@@ -50,7 +65,7 @@ sealed partial class MainForm
     /// Refaz as layers conforme <paramref name="map"/> (posição nova → layer antiga, -1 = nova), levando junto
     /// o que está tocando, efeitos, clips de todas as abas, grupos de layers e fontes dos slices.
     /// </summary>
-    void ApplyLayerOrder(List<int> map, int newIndex = -1, int copyFrom = -1)
+    void ApplyLayerOrder(List<int> map, int newIndex = -1, int copyFrom = -1, (Layer Layer, Dictionary<string, Clip?[]> Rows)? restored = null)
     {
         _comp.StoreDeck();
         var oldLayers = _comp.Layers;
@@ -63,6 +78,7 @@ sealed partial class MainForm
 
         Layer NewLayer(int pos)
         {
+            if (restored is { } r) { r.Layer.Active = -1; return r.Layer; }
             if (copyFrom >= 0)
             {
                 var src = oldLayers[copyFrom];
@@ -82,6 +98,7 @@ sealed partial class MainForm
             var rows = d.Clips;
             d.Clips = [.. map.Select(old =>
                 old >= 0 && old < rows.Count ? rows[old]
+                : restored is { } r && r.Rows.TryGetValue(d.Id, out var back) ? back
                 : copyFrom >= 0 && copyFrom < rows.Count ? (Clip?[])rows[copyFrom].Clone()
                 : new Clip?[d.Columns])];
         }

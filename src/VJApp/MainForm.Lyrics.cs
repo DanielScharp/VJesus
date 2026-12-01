@@ -31,14 +31,18 @@ sealed partial class MainForm
                 song.UpdatedAt = DateTime.Now;
                 int i = _lyrics.Songs.FindIndex(s => s.Id == song.Id);
                 if (i >= 0) _lyrics.Songs[i] = song; else _lyrics.Songs.Add(song);
-                LyricsChanged();
+                LyricsChanged(sendLibrary: false);
+                Send(new { type = "lyricsSong", song }); // só a música que mudou, não a biblioteca inteira
                 // se é a música no telão, reprojeta o slide atual com o texto novo
                 if (_liveSongId == song.Id && _liveSlide >= 0) ShowSlide(song.Id, _liveSlide);
                 break;
             }
             case "lyricsDelete":
+                foreach (var gone in _lyrics.Songs.Where(s => s.Id == (string?)msg["id"]))
+                    ToTrash("song", "Música: " + gone.Title, gone);
                 _lyrics.Songs.RemoveAll(s => s.Id == (string?)msg["id"]);
-                LyricsChanged();
+                LyricsChanged(sendLibrary: false);
+                Send(new { type = "lyricsSongRemoved", id = (string?)msg["id"] });
                 break;
             case "lyricsImport":
                 ImportSongs();
@@ -84,7 +88,8 @@ sealed partial class MainForm
                 {
                     int i = _lyrics.Scenes.FindIndex(s => s.Id == sc.Id);
                     if (i >= 0) _lyrics.Scenes[i] = sc; else _lyrics.Scenes.Add(sc);
-                    LyricsChanged();
+                    LyricsChanged(sendLibrary: false);
+                    SendLyricsScenes();
                     UpdateLyricsOutput(quiet: true);
                 }
                 break;
@@ -218,10 +223,60 @@ sealed partial class MainForm
 
     void LyricsChanged(bool sendLibrary = true)
     {
-        _lyrics.Save(LyricsLibrary.DefaultPath);
+        ScheduleLyricsSave();
         if (sendLibrary) SendLyricsLibrary();
         WarmUpKinetic();
     }
+
+    // ---- gravação da biblioteca: 1 s depois da última mudança, fora da thread da tela ----
+    System.Windows.Forms.Timer? _lyricsSaveTimer;
+    Task _lyricsWrite = Task.CompletedTask;
+    readonly object _lyricsWriteLock = new();
+    bool _lyricsDirty;
+
+    /// <summary>
+    /// Digitando no editor, cada alteração gravava o letras.json inteiro (milhares de músicas) na hora,
+    /// travando a tela em PC com HD. Agora junta as mudanças e grava uma vez, 1 s depois da última.
+    /// </summary>
+    void ScheduleLyricsSave()
+    {
+        _lyricsDirty = true;
+        if (_lyricsSaveTimer == null)
+        {
+            _lyricsSaveTimer = new System.Windows.Forms.Timer { Interval = 1000 };
+            _lyricsSaveTimer.Tick += (_, _) => { _lyricsSaveTimer!.Stop(); SaveLyricsNow(wait: false); };
+        }
+        _lyricsSaveTimer.Stop();
+        _lyricsSaveTimer.Start();
+    }
+
+    /// <summary>Grava o que estiver pendente. O texto é montado aqui (a biblioteca só muda nesta thread) e o disco fica com outra thread, uma gravação por vez e na ordem.</summary>
+    void SaveLyricsNow(bool wait)
+    {
+        _lyricsSaveTimer?.Stop();
+        if (_lyricsDirty)
+        {
+            _lyricsDirty = false;
+            string json = _lyrics.ToJson();
+            lock (_lyricsWriteLock)
+                _lyricsWrite = _lyricsWrite.ContinueWith(_ =>
+                {
+                    try { SafeFile.WriteAllText(LyricsLibrary.DefaultPath, json); }
+                    catch (Exception ex) { Send(new { type = "error", message = "Não consegui salvar a biblioteca de músicas: " + ex.Message }); }
+                }, TaskScheduler.Default);
+        }
+        if (wait) try { _lyricsWrite.Wait(10000); } catch { }
+    }
+
+    /// <summary>Erro fatal: grava na hora o que estava pendente (de qualquer thread; o programa vai fechar).</summary>
+    internal void SaveLyricsOnCrash()
+    {
+        if (!_lyricsDirty) return;
+        try { SafeFile.WriteAllText(LyricsLibrary.DefaultPath, _lyrics.ToJson()); _lyricsDirty = false; } catch { }
+    }
+
+    /// <summary>Só as cenas e o estilo (mudam raramente e não precisam levar as músicas junto).</summary>
+    void SendLyricsScenes() => Send(new { type = "lyricsScenes", style = _lyrics.Style, scenes = _lyrics.Scenes });
 
     void SendLyricsLibrary() => Send(new
     {

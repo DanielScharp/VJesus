@@ -18,6 +18,15 @@
     <MajorUpgrade DowngradeErrorMessage="Já existe uma versão mais nova do VJesus instalada." AllowSameVersionUpgrades="yes" />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
+    <!-- Windows 10 ou 11: o valor CurrentMajorVersionNumber só existe a partir do Windows 10
+         (o VersionNT do instalador do Windows não distingue 8.1 de 10) -->
+    <Property Id="WINMAJOR">
+      <RegistrySearch Id="WinMajor" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                      Name="CurrentMajorVersionNumber" Type="raw" Bitness="always64" />
+    </Property>
+    <Launch Condition="Installed OR WINMAJOR = &quot;#10&quot;"
+            Message="O VJesus precisa do Windows 10 ou do Windows 11 (64 bits). Windows 7, 8 e 8.1 não são compatíveis." />
+
     <Icon Id="VJesusIcon" SourceFile="$(sys.SOURCEFILEDIR)..\src\VJApp\vjesus.ico" />
     <Property Id="ARPPRODUCTICON" Value="VJesusIcon" />
     <Property Id="ARPHELPLINK" Value="https://github.com/DanielScharp/VJesus" />

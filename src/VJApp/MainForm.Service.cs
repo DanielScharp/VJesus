@@ -20,6 +20,9 @@ sealed partial class MainForm
             case "serviceSave":
                 if (msg["plan"].Deserialize<ServicePlan>(JsonRead) is { } plan)
                 {
+                    // "Apagar todos os itens": a lista que existia vai para a lixeira
+                    if (plan.Items.Count == 0 && _service.Active.Items.Count > 0)
+                        ToTrash("plan", $"Itens do culto: {_service.Active.Name} ({_service.Active.Items.Count})", Clone(_service.Active));
                     _service.Active.Name = plan.Name;
                     _service.Active.Date = plan.Date;
                     _service.Active.Items = plan.Items;
@@ -49,7 +52,11 @@ sealed partial class MainForm
             {
                 string? id = (string?)msg["id"];
                 _ = _service.Active;
-                if (_service.Plans.Count > 1) _service.Plans.RemoveAll(p => p.Id == id);
+                if (_service.Plans.Count > 1)
+                {
+                    foreach (var gone in _service.Plans.Where(p => p.Id == id)) ToTrash("plan", "Culto: " + gone.Name, gone);
+                    _service.Plans.RemoveAll(p => p.Id == id);
+                }
                 OpenPlan(_service.Active.Id);
                 break;
             }

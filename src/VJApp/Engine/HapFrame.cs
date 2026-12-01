@@ -4,7 +4,8 @@ using Vortice.DXGI;
 namespace VJApp.Engine;
 
 /// <summary>Como a textura HAP deve ser interpretada no shader.</summary>
-enum HapColor { Rgb = 0, Rgba = 1, ScaledYCoCg = 2 }
+/// <summary>Como o shader lê a textura do vídeo. 3 é das letras (pré-multiplicado); 4 = YUV em duas texturas (Y e UV).</summary>
+enum HapColor { Rgb = 0, Rgba = 1, ScaledYCoCg = 2, Nv12 = 4 }
 
 /// <summary>
 /// Lê quadros HAP direto do pacote (sem o decoder do FFmpeg): só tira a compressão Snappy e entrega os
@@ -14,6 +15,9 @@ enum HapColor { Rgb = 0, Rgba = 1, ScaledYCoCg = 2 }
 static class HapFrame
 {
     public sealed record Info(Format Format, HapColor Color, int BlockBytes);
+
+    /// <summary>A placa aceita BC7 (DirectX 11). Sem ela, o HAP R vai pela CPU.</summary>
+    public static volatile bool Bc7 = true;
 
     /// <summary>Descobre o formato pelo tipo da seção principal. Null = variante não suportada (vai pela CPU).</summary>
     public static Info? Probe(ReadOnlySpan<byte> packet)
@@ -25,7 +29,7 @@ static class HapFrame
             0x0B => new Info(Format.BC1_UNorm, HapColor.Rgb, 8),          // Hap (DXT1)
             0x0E => new Info(Format.BC3_UNorm, HapColor.Rgba, 16),        // Hap Alpha (DXT5)
             0x0F => new Info(Format.BC3_UNorm, HapColor.ScaledYCoCg, 16), // Hap Q (YCoCg em DXT5)
-            0x0C => new Info(Format.BC7_UNorm, HapColor.Rgba, 16),        // Hap R (BC7)
+            0x0C => Bc7 ? new Info(Format.BC7_UNorm, HapColor.Rgba, 16) : null, // Hap R (BC7)
             _ => null,                                                   // Hap Q Alpha, alpha-only etc.
         };
     }

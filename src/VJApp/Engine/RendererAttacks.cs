@@ -65,7 +65,7 @@ partial class Renderer
 
     void InitAttacks(string src, string path)
     {
-        _psAttack = _device!.CreatePixelShader(Vortice.D3DCompiler.Compiler.Compile(src, "PSAttack", path, "ps_5_0").Span);
+        _psAttack = _device!.CreatePixelShader(ShaderCache.Compile(src, "PSAttack", path, _psProfile).Span);
         _attackCb = CreateCb<AttackParams>();
     }
 
@@ -114,7 +114,7 @@ partial class Renderer
         }
         double now = _clock.Elapsed.TotalSeconds;
         SetFrameParams(CompWidth, CompHeight, time);
-        _ctx!.RSSetViewport(new Vortice.Mathematics.Viewport(CompWidth, CompHeight));
+        _ctx!.RSSetViewport(new Vortice.Mathematics.Viewport(_rw, _rh));
         foreach (var a in list)
         {
             float env = Envelope(a, now, out float progress);

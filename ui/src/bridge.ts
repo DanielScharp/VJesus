@@ -167,12 +167,22 @@ export type PanicState = {
   thumb: string | null
 }
 
+export type TrashItem = { id: string; kind: 'song' | 'plan' | 'deck'; label: string; deletedAt: string }
+
 export type DecodeMode = 'auto' | 'gpu' | 'cpu'
+export type ColorMode = 'gpu' | 'cpu'
+export type CompMode = 'auto' | '1080' | '720'
 export type PerfResult = { smooth: number; usage: number; count?: number; total?: number }
 export type PerformanceState = {
   decode: DecodeMode
   fps?: 'auto' | '60' | '30'
   fpsNow?: number
+  color?: ColorMode
+  comp?: CompMode
+  /** altura real da composição agora (1080 ou 720) */
+  compNow?: number
+  /** como o motor desenha: "DirectX 11.1", "DirectX 10.1", "... por software (WARP)" */
+  device?: string
   lowEnd?: boolean
   testing: boolean
   layers: { layer: string; clip: string; codec: string; size: string; gpu: boolean }[]
@@ -214,6 +224,15 @@ export type EngineMessage =
   | { type: 'master'; brightness: number; speed: number; testCard: boolean }
   | { type: 'effects'; list: EffectDef[] }
   | { type: 'lyricsLibrary'; songs: Song[]; style: LyricStyle; scenes: LyricScene[] }
+  /** uma música salva (nova ou editada): só ela, não a biblioteca inteira */
+  | { type: 'lyricsSong'; song: Song }
+  | { type: 'lyricsSongRemoved'; id: string }
+  | { type: 'lyricsScenes'; style: LyricStyle; scenes: LyricScene[] }
+  /** tamanho (%) e alto contraste da tela de controle, salvos neste PC */
+  | { type: 'appearance'; scale: number; highContrast: boolean }
+  /** o que o Ctrl+Z da grade desfaz agora (null = nada) */
+  | { type: 'undoState'; label: string | null }
+  | { type: 'trash'; items: TrashItem[]; days: number }
   | ({ type: 'lyricsState' } & LyricsState)
   | { type: 'fonts'; list: string[]; imported?: string[]; faces?: { family: string; url: string; bold: boolean; italic: boolean }[] }
   | { type: 'fontsBusy'; family: string | null }
@@ -384,7 +403,11 @@ export type UiMessage =
   | { type: 'kineticOpen'; layer: number; column: number }
   | { type: 'kineticFrame'; w: number; h: number }
   | { type: 'panicSet'; settings: PanicState['settings'] }
-  | { type: 'performanceSet'; decode?: DecodeMode; fps?: 'auto' | '60' | '30'; lowEnd?: boolean }
+  | { type: 'appearanceSet'; scale?: number; highContrast?: boolean }
+  | { type: 'undo' }
+  | { type: 'trashGet' | 'trashEmpty' }
+  | { type: 'trashRestore'; id: string }
+  | { type: 'performanceSet'; decode?: DecodeMode; fps?: 'auto' | '60' | '30'; color?: ColorMode; comp?: CompMode; lowEnd?: boolean }
   | ({ type: 'previewRender'; id: string } & PreviewRequest)
 
 type WebView = {

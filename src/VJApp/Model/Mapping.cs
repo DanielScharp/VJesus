@@ -147,18 +147,9 @@ sealed class MappingSetup
 
     public static MappingSetup LoadOrDefault(string path)
     {
-        try
-        {
-            if (File.Exists(path) && JsonSerializer.Deserialize<MappingSetup>(File.ReadAllText(path), JsonOptions) is { Screens.Count: > 0 } m)
-                return m;
-        }
-        catch { /* arquivo corrompido: começa do zero */ }
-        return CreateDefault();
+        return SafeFile.Load(path, t => JsonSerializer.Deserialize<MappingSetup>(t, JsonOptions), "configuração das telas (mapeamento)") is { Screens.Count: > 0 } m
+            ? m : CreateDefault();
     }
 
-    public void Save(string path)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
-    }
+    public void Save(string path) => SafeFile.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
 }

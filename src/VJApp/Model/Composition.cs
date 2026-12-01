@@ -260,16 +260,8 @@ sealed class Composition
 
     public static Composition LoadOrDefault(string path)
     {
-        try
-        {
-            if (File.Exists(path))
-            {
-                var c = JsonSerializer.Deserialize<Composition>(File.ReadAllText(path), JsonOptions);
-                if (c is { Layers.Count: > 0 }) return c.Normalize();
-            }
-        }
-        catch { /* arquivo corrompido: começa do zero */ }
-        return CreateDefault();
+        var c = SafeFile.Load(path, t => JsonSerializer.Deserialize<Composition>(t, JsonOptions), "grade de clips");
+        return c is { Layers.Count: > 0 } ? c.Normalize() : CreateDefault();
     }
 
     /// <summary>Garante o número fixo de layers do motor e o tamanho das linhas da grade.</summary>
@@ -292,7 +284,6 @@ sealed class Composition
     public void Save(string path)
     {
         StoreDeck();
-        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
+        SafeFile.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
     }
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { onMessage, send, type Composition, type Display, type LayerGroup, type LedPart, type MappingSetup, type Mask, type OutputScreen, type Pt, type Slice } from './bridge'
 import { applyLed } from './led'
+import { PreviewSvgImage } from './live'
 import { AspectCalculator } from './AspectCalculator'
 import { EdgeBlendDialog } from './EdgeBlendDialog'
 import type { SplitPart } from './PanelSplitter'
@@ -15,7 +16,6 @@ type Props = {
   mapping: MappingSetup
   onChange: (m: MappingSetup) => void
   displays: Display[]
-  preview: string | null
   testCard: boolean
   onTestCard: (on: boolean) => void
   presets: string[]
@@ -70,7 +70,7 @@ function useDrag(onEnd: () => void) {
   return { begin, move, end }
 }
 
-export function MappingEditor({ mapping, onChange, displays, preview, testCard, onTestCard, presets, comp }: Props) {
+export function MappingEditor({ mapping, onChange, displays, testCard, onTestCard, presets, comp }: Props) {
   const [ledTest, setLedTest] = useState<'off' | 'regua' | 'partes'>('off')
   useEffect(() => onMessage((msg) => { if (msg.type === 'ledTest') setLedTest(msg.mode) }), [])
   const [preset, setPreset] = useState('')
@@ -363,7 +363,7 @@ export function MappingEditor({ mapping, onChange, displays, preview, testCard, 
             <h2>Entrada · o que cada slice pega da composição</h2>
             <svg ref={inSvg} className="editor" viewBox={`0 0 ${W} ${inH}`} onPointerMove={drag.move} onPointerUp={drag.end}
               onPointerDown={() => select(null)}>
-              {preview ? <image href={preview} width={W} height={inH} preserveAspectRatio="none" /> : <rect width={W} height={inH} className="bg" />}
+              <PreviewSvgImage width={W} height={inH} />
               {screen.slices.map((s) => {
                 const r = s.input
                 const active = sel?.id === s.id

@@ -196,9 +196,12 @@ sealed partial class MainForm : Form
                 SendCarousels();
                 Send(new { type = "ledTest", mode = _ledTest });
                 SendPerformance();
+                ApplyAppearance();
                 SendPanic();
                 SendHolyrics();
                 RecoverLiveState();
+                SendFileProblems();
+                if (_renderer?.DeviceNotice is { } gpuNotice) Send(new { type = "error", message = gpuNotice });
                 break;
 
             case "tap": Tap(); break;
@@ -224,6 +227,9 @@ sealed partial class MainForm : Form
             case var libType when libType?.StartsWith("library") == true: OnLibraryMessage(libType, msg); break;
             case var panicType when panicType?.StartsWith("panic") == true: OnPanicMessage(panicType, msg); break;
             case var perfType when perfType?.StartsWith("performance") == true: OnPerformanceMessage(perfType, msg); break;
+            case "appearanceSet": OnAppearanceMessage(msg); break;
+            case "undo": Undo(); break;
+            case "trashGet" or "trashRestore" or "trashEmpty": OnTrashMessage((string)msg["type"]!, msg); break;
             case "outputPreview": SetOutputPreview((string?)msg["screenId"]); break;
             // teste do religamento do motor (só com VJ_TEST=1): simula a placa de vídeo caindo
             case "engineRestartTest" when Environment.GetEnvironmentVariable("VJ_TEST") == "1": RestartRenderer(new Exception("teste")); break;
@@ -433,6 +439,20 @@ sealed partial class MainForm : Form
             }
 
             case "removeClip":
+                if (_comp.Layers[L()].Clips[C()] is { } removedClip)
+                {
+                    var (deckId, rl, rc) = (_comp.Current.Id, L(), C());
+                    PushUndo($"Remover o clip \"{removedClip.Name}\"", () =>
+                    {
+                        _comp.StoreDeck();
+                        var deck = _comp.Decks.FirstOrDefault(d => d.Id == deckId) ?? throw new InvalidOperationException("a aba não existe mais");
+                        if (rl >= deck.Clips.Count || rc >= deck.Clips[rl].Length) throw new InvalidOperationException("a grade mudou de tamanho");
+                        if (deck.Clips[rl][rc] != null) throw new InvalidOperationException("já há outro clip nesse lugar");
+                        deck.Clips[rl][rc] = removedClip;
+                        _comp.LoadDeck(_comp.CurrentDeck);
+                        CompositionChanged();
+                    });
+                }
                 if (_comp.ActiveHere(_comp.Layers[L()]) == C()) ClearLayer(L());
                 _comp.Layers[L()].Clips[C()] = null;
                 CompositionChanged();
@@ -581,8 +601,8 @@ sealed partial class MainForm : Form
                     bool warned = false;
                     while (true)
                     {
-                        bool stillActive = (bool)Invoke(() => _comp.Layers[layer].PlayingClip == clip);
-                        if (!stillActive) return;
+                        // pergunta à tela sem travar esta thread; programa fechando ou layer removida = para
+                        if (!await OnUi(() => layer < _comp.Layers.Count && _comp.Layers[layer].PlayingClip == clip)) return;
                         try
                         {
                             VideoPlayer cam;
@@ -593,12 +613,13 @@ sealed partial class MainForm : Form
                                 cam = new VideoPlayer(device, liveDevice: true);
                                 Send(new { type = "error", message = $"{device} não aceita {clip.CaptureSize ?? ""} {(clip.CaptureFps is { } fps ? fps + " fps" : "")}; abri na resolução padrão do aparelho." });
                             }
-                            BeginInvoke(() =>
+                            var queued = BeginInvoke(() =>
                             {
-                                if (_comp.Layers[layer].PlayingClip != clip) { cam.Dispose(); return; } // trocou de clip no meio
+                                if (layer >= _comp.Layers.Count || _comp.Layers[layer].PlayingClip != clip) { cam.Dispose(); return; } // trocou de clip no meio
                                 _players[layer] = cam;
                                 _renderer!.SetLayerSource(layer, SourceKind.Video, cam);
                             });
+                            if (queued == null) cam.Dispose(); // a janela já fechou
                             return;
                         }
                         catch (Exception ex)
@@ -866,6 +887,14 @@ sealed partial class MainForm : Form
         });
     }
 
+    /// <summary>Arquivo recuperado da cópia de segurança ou separado por estar danificado: o operador fica sabendo.</summary>
+    void SendFileProblems()
+    {
+        var list = new List<string>();
+        while (SafeFile.Problems.TryDequeue(out var p)) list.Add(p);
+        if (list.Count > 0) Send(new { type = "error", message = string.Join("  •  ", list) });
+    }
+
     void Send(object payload)
     {
         if (IsDisposed) return;
@@ -875,8 +904,25 @@ sealed partial class MainForm : Form
         catch (System.Runtime.InteropServices.COMException) { }
     }
 
+    /// <summary>
+    /// Roda <paramref name="f"/> na thread da tela e devolve o resultado sem bloquear quem chamou.
+    /// Janela fechando ou erro: devolve default (o laço que perguntou entende como "parar").
+    /// </summary>
+    Task<T?> OnUi<T>(Func<T> f)
+    {
+        var tcs = new TaskCompletionSource<T?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queued = BeginInvoke(() =>
+        {
+            try { tcs.TrySetResult(f()); }
+            catch { tcs.TrySetResult(default); }
+        });
+        if (queued == null) tcs.TrySetResult(default);
+        return tcs.Task;
+    }
+
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        SaveLyricsNow(wait: true); // a última edição de letra não pode ficar só na memória
         _playbackTimer.Stop();
         KeepAwake(false);
         EndSession();

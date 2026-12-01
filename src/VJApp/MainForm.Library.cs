@@ -50,7 +50,7 @@ sealed partial class MainForm
     {
         try
         {
-            if (File.Exists(LibraryPath) && JsonSerializer.Deserialize<LibrarySettings>(File.ReadAllText(LibraryPath)) is { } s)
+            if (SafeFile.Load(LibraryPath, t => JsonSerializer.Deserialize<LibrarySettings>(t), "biblioteca de mídia") is { } s)
             {
                 s.Tags = new(s.Tags ?? [], StringComparer.OrdinalIgnoreCase);
                 s.Placement = new(s.Placement ?? [], StringComparer.OrdinalIgnoreCase);
@@ -73,7 +73,7 @@ sealed partial class MainForm
     void SaveLibrary()
     {
         UpdateLibraryWatchers();
-        try { File.WriteAllText(LibraryPath, JsonSerializer.Serialize(_library, new JsonSerializerOptions { WriteIndented = true })); }
+        try { SafeFile.WriteAllText(LibraryPath, JsonSerializer.Serialize(_library, new JsonSerializerOptions { WriteIndented = true })); }
         catch (Exception ex) { Send(new { type = "error", message = "Não consegui salvar a biblioteca: " + ex.Message }); }
     }
 
@@ -260,6 +260,7 @@ sealed partial class MainForm
                 var path = (string?)msg["path"];
                 if (path != null && (File.Exists(path) || Directory.Exists(path)))
                     System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path}\"");
+                else Send(new { type = "error", message = "Esse arquivo não existe mais no computador." });
                 break;
             }
         }

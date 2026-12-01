@@ -103,19 +103,14 @@ sealed class MidiInput : IDisposable
 
     static List<MidiBinding> Load()
     {
-        try
-        {
-            if (File.Exists(BindingsPath))
-                return JsonSerializer.Deserialize<List<MidiBinding>>(File.ReadAllText(BindingsPath)) ?? [];
-        }
-        catch { }
-        return [];
+        return SafeFile.Load(BindingsPath, t => JsonSerializer.Deserialize<List<MidiBinding>>(t), "lista de comandos MIDI") ?? [];
     }
 
     void Save()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(BindingsPath)!);
-        lock (_lock) File.WriteAllText(BindingsPath, JsonSerializer.Serialize(_bindings, new JsonSerializerOptions { WriteIndented = true }));
+        string json;
+        lock (_lock) json = JsonSerializer.Serialize(_bindings, new JsonSerializerOptions { WriteIndented = true });
+        SafeFile.WriteAllText(BindingsPath, json);
     }
 
     public void Dispose()

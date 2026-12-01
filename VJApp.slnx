@@ -2,4 +2,8 @@
   <Folder Name="/src/">
     <Project Path="src/VJApp/VJApp.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/VJApp.Tests/VJApp.Tests.csproj" />
+    <Project Path="tests/VJApp.EngineTests/VJApp.EngineTests.csproj" />
+  </Folder>
 </Solution>
