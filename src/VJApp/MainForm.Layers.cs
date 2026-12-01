@@ -99,7 +99,7 @@ sealed partial class MainForm
             d.Clips = [.. map.Select(old =>
                 old >= 0 && old < rows.Count ? rows[old]
                 : restored is { } r && r.Rows.TryGetValue(d.Id, out var back) ? back
-                : copyFrom >= 0 && copyFrom < rows.Count ? (Clip?[])rows[copyFrom].Clone()
+                : copyFrom >= 0 && copyFrom < rows.Count ? ClipCopy.CopyRow(rows[copyFrom]) // cópia de verdade: mexer num clip da layer nova não muda o da original
                 : new Clip?[d.Columns])];
         }
         _players = [.. map.Select(old => old >= 0 ? oldPlayers[old] : null)];

@@ -31,7 +31,9 @@ export const ACTIONS: ActionDef[] = [
   { id: 'telao.panico', label: 'Tela de pânico (liga/desliga)', hint: 'Cobre o telão na hora com o logo ou a cor da tela de pânico; de novo volta ao que estava.', scope: 'global', defaults: ['F9'] },
   { id: 'ataques.parar', label: 'Parar todos os ataques', hint: 'Interrompe na hora flash, strobe, tremor…', scope: 'global', defaults: [] },
 
-  { id: 'clips.desfazer', label: 'Desfazer a última remoção na grade', hint: 'Volta o clip, a coluna, a aba ou a layer que acabou de ser removida, sem parar o que está tocando.', scope: 'clips', defaults: ['Ctrl+Z'] },
+  { id: 'clips.desfazer', label: 'Desfazer a última remoção na grade', hint: 'Volta o clip, a coluna, a aba ou a layer que acabou de ser removida (ou o clip que estava onde você colou outro), sem parar o que está tocando.', scope: 'clips', defaults: ['Ctrl+Z'] },
+  { id: 'clips.copiar', label: 'Copiar o clip', hint: 'Copia o clip embaixo do mouse (com cores, propriedades e efeitos).', scope: 'clips', defaults: ['Ctrl+C'] },
+  { id: 'clips.colar', label: 'Colar o clip', hint: 'Cola o clip copiado na célula embaixo do mouse, em qualquer layer, coluna ou aba.', scope: 'clips', defaults: ['Ctrl+V'] },
   { id: 'apresentacao.proximo', label: 'Próximo slide da apresentação', hint: 'Passa o slide da apresentação (PowerPoint) que está tocando.', scope: 'clips', defaults: ['ArrowRight', 'PageDown', 'Space'] },
   { id: 'apresentacao.anterior', label: 'Slide anterior da apresentação', hint: 'Volta um slide da apresentação que está tocando.', scope: 'clips', defaults: ['ArrowLeft', 'PageUp'] },
   { id: 'apresentacao.preto', label: 'Tela preta da apresentação (liga/desliga)', hint: 'Esconde a apresentação; de novo (ou passando o slide) ela volta. É o botão de tela preta do passador de slides.', scope: 'clips', defaults: ['B', '.'] },
