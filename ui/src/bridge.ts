@@ -216,6 +216,7 @@ export type EngineMessage =
   | { type: 'tempo'; bpm: number; masterVolume: number; audioDevice: string | null; audioError: string | null }
   | { type: 'error'; message: string }
   | { type: 'notice'; message: string }
+  | { type: 'clipClipboard'; name: string | null; kind: string | null }
   | { type: 'project'; name: string | null; path: string | null }
   | { type: 'presets'; list: string[] }
   | ({ type: 'control' } & ControlInfo)
@@ -303,6 +304,10 @@ export type UiMessage =
   | { type: 'listLiveSources' }
   | ({ type: 'moveClip'; fromLayer: number; fromColumn: number } & Cell)
   | ({ type: 'removeClip' } & Cell)
+  | ({ type: 'clipCopy' | 'clipPaste' } & Cell)
+  | { type: 'clipClipboardGet' }
+  // Ctrl+arrastar (com fromLayer/fromColumn) ou "Duplicar ao lado" (sem: vai para a próxima célula vazia)
+  | ({ type: 'clipDuplicate'; fromLayer?: number; fromColumn?: number } & Cell)
   | ({ type: 'trigger' } & Cell)
   | { type: 'triggerColumn'; column: number }
   | { type: 'clearLayer'; layer: number }

@@ -230,6 +230,7 @@ sealed partial class MainForm : Form
             case "appearanceSet": OnAppearanceMessage(msg); break;
             case "undo": Undo(); break;
             case "trashGet" or "trashRestore" or "trashEmpty": OnTrashMessage((string)msg["type"]!, msg); break;
+            case "clipCopy" or "clipPaste" or "clipDuplicate" or "clipClipboardGet": OnClipCopyMessage((string)msg["type"]!, msg); break;
             case "outputPreview": SetOutputPreview((string?)msg["screenId"]); break;
             // teste do religamento do motor (só com VJ_TEST=1): simula a placa de vídeo caindo
             case "engineRestartTest" when Environment.GetEnvironmentVariable("VJ_TEST") == "1": RestartRenderer(new Exception("teste")); break;

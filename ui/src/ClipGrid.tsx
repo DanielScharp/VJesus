@@ -8,6 +8,7 @@ import { DEFAULT_GEN, GeneratorPanel, genThumbStyle } from './GeneratorPanel'
 import { ClipPropsPanel, fmtTime } from './ClipProps'
 import { usePlaybackLayer } from './live'
 import { CarouselPanel } from './CarouselPanel'
+import { comboLabel, isTyping, keysOf, matches } from './shortcuts'
 import { TRANSITIONS, onMessage, send, sendFiles, type Transition, type CarouselRun, type EffectDef, type BlendMode, type Clip, type Composition, type GeneratorSettings, type LiveSources, type Display } from './bridge'
 
 /** Nomes curtos das transições (cabem no cabeçalho da layer). */
@@ -100,6 +101,33 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
     document.querySelectorAll('section.clip-props').forEach((el) => { if (el !== propsRef.current) el.remove() })
   })
   const [deckMenu, setDeckMenu] = useState<{ index: number; x: number; y: number } | null>(null)
+  // área de transferência de clips (o motor guarda a cópia; aqui só o nome, para o menu "Colar")
+  const [clipboard, setClipboard] = useState<{ name: string; kind: string } | null>(null)
+  useEffect(() => {
+    const off = onMessage((m) => { if (m.type === 'clipClipboard') setClipboard(m.name != null ? { name: m.name, kind: m.kind ?? '' } : null) })
+    send({ type: 'clipClipboardGet' })
+    return off
+  }, [])
+  // célula embaixo do mouse: Ctrl+C copia dela e Ctrl+V cola nela
+  const hover = useRef<{ layer: number; column: number } | null>(null)
+  const propsCell = useRef(propsEdit)
+  useEffect(() => { propsCell.current = propsEdit }, [propsEdit])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e) || document.querySelector('.modal-back')) return
+      const copy = matches(e, 'clips.copiar'), paste = !copy && matches(e, 'clips.colar')
+      if (!copy && !paste) return
+      // texto selecionado na tela: o Ctrl+C continua copiando o texto
+      if (copy && window.getSelection()?.toString()) return
+      // copiar: a célula do mouse ou a do painel de propriedades aberto; colar: só onde o mouse está (para não trocar nada sem querer)
+      const cell = copy ? hover.current ?? propsCell.current : hover.current
+      if (!cell) return
+      e.preventDefault()
+      send({ type: copy ? 'clipCopy' : 'clipPaste', ...cell })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const [renaming, setRenaming] = useState<{ kind: 'deck' | 'layer' | 'column'; index: number } | null>(null)
 
   const finishRename = (value: string) => {
@@ -128,7 +156,8 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
     const internal = e.dataTransfer.getData(CLIP_MIME)
     if (internal) {
       const [fromLayer, fromColumn] = internal.split(':').map(Number)
-      send({ type: 'moveClip', fromLayer, fromColumn, layer, column })
+      // Ctrl+arrastar: duplica (o original fica onde estava); arrastar sem Ctrl: troca de lugar
+      send({ type: e.ctrlKey ? 'clipDuplicate' : 'moveClip', fromLayer, fromColumn, layer, column })
     } else if (e.dataTransfer.files.length > 0) {
       sendFiles({ type: 'dropFiles', layer, column }, e.dataTransfer.files)
     }
@@ -162,7 +191,7 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
       </div>
       {carouselOpen && <CarouselPanel comp={comp} running={carousels} />}
 
-    <div className="grid">
+    <div className="grid" onMouseLeave={() => { hover.current = null }}>
       <div className="grid-row grid-head">
         <div className="layer-head">
           <button className="small" onClick={() => send({ type: 'clearAll' })}>Limpar tudo</button>
@@ -236,8 +265,14 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                 <div key={c} data-address={clip ? `/composition/layers/${li + 1}/clips/${c + 1}/connect` : undefined}
                   className={`cell ${clip ? 'filled' : 'empty'} ${active ? 'active' : ''} ${dropTarget === key ? 'drop' : ''} ${propsEdit?.layer === li && propsEdit?.column === c ? 'editing' : ''}`}
                   draggable={!!clip}
-                  onDragStart={(e) => e.dataTransfer.setData(CLIP_MIME, key)}
-                  onDragOver={(e) => { e.preventDefault(); setDropTarget(key) }}
+                  onMouseEnter={() => { hover.current = { layer: li, column: c } }}
+                  onDragStart={(e) => { e.dataTransfer.setData(CLIP_MIME, key); e.dataTransfer.effectAllowed = 'copyMove' }}
+                  onDragOver={(e) => {
+                    e.preventDefault()
+                    // cursor com "+" quando o Ctrl está apertado (vai duplicar)
+                    if (e.dataTransfer.types.includes(CLIP_MIME)) e.dataTransfer.dropEffect = e.ctrlKey ? 'copy' : 'move'
+                    setDropTarget(key)
+                  }}
                   onDragLeave={() => setDropTarget((t) => (t === key ? null : t))}
                   onDrop={(e) => onDrop(e, li, c)}
                   onClick={(e) => {
@@ -282,6 +317,9 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
             return (
               <>
                 {menu.filled && <button className="danger" onClick={pick(() => send({ type: 'removeClip', ...cell }))}>Remover este clip</button>}
+                {menu.filled && <button onClick={pick(() => send({ type: 'clipCopy', ...cell }))} title="Copia o clip com tudo: cores, propriedades e efeitos. Depois cole em outra célula (de qualquer layer, coluna ou aba)">📋 Copiar <kbd>{keysOf('clips.copiar').map(comboLabel).join(' · ')}</kbd></button>}
+                {clipboard && <button onClick={pick(() => send({ type: 'clipPaste', ...cell }))} title={menu.filled ? 'Troca este clip pela cópia (Ctrl+Z volta o que estava aqui)' : 'Põe aqui uma cópia do clip copiado, com as mesmas cores, propriedades e efeitos'}>📌 Colar “{clipboard.name}”{menu.filled ? ' aqui (substitui)' : ''} <kbd>{keysOf('clips.colar').map(comboLabel).join(' · ')}</kbd></button>}
+                {menu.filled && <button onClick={pick(() => send({ type: 'clipDuplicate', ...cell }))} title="Cria uma cópia na próxima célula vazia à direita, nesta layer. Dica: segure Ctrl e arraste um clip para duplicar onde quiser">⧉ Duplicar ao lado</button>}
                 {menu.viewable && <button onClick={pick(() => setViewing(cell))} title="Mostra o conteúdo só aqui no seu monitor, sem mandar para os telões">👁 Ver (só aqui, sem ir para o telão)</button>}
                 {menu.filled && <button onClick={pick(() => setPropsEdit(cell))}>Propriedades do clip… (velocidade, tamanho, efeitos)</button>}
                 {current?.kind === 'plasma' && <button onClick={pick(() => setGenEdit({ ...cell, gen: current.gen ?? null }))}>Ajustar fundo animado…</button>}
