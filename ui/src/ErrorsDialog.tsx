@@ -48,9 +48,9 @@ export function ErrorsDialog({ onClose }: { onClose: () => void }) {
             const isOpen = open === g.fingerprint
             const isNew = new Date(g.last).getTime() > seen
             return (
-              <div key={g.fingerprint} className={`errors-item ${g.level}`} role="listitem">
+              <div key={g.fingerprint} className={`errors-item lvl-${g.level}`} role="listitem">
                 <button className="errors-head" onClick={() => setOpen(isOpen ? null : g.fingerprint)} aria-expanded={isOpen}>
-                  <span className={`perf-tag errors-level ${g.level}`}>{LEVEL[g.level] ?? g.level}</span>
+                  <span className={`perf-tag errors-level lvl-${g.level}`}>{LEVEL[g.level] ?? g.level}</span>
                   <span className="errors-title">{g.title}</span>
                   {isNew && <span className="perf-tag gpu">novo</span>}
                   <span className="meta">{g.count > 1 ? `${g.count}× · ` : ''}{when(g.last)}</span>
