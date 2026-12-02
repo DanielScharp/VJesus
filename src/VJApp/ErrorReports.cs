@@ -76,12 +76,14 @@ public sealed class ErrorReportSettings
 public static class ErrorReports
 {
     /// <summary>
-    /// Endereço (DSN) do projeto no Sentry. É feito para ficar dentro do programa (só permite mandar erros, não ler).
-    /// Vazio = envio a distância desligado nesta versão. A variável de ambiente VJ_SENTRY_DSN troca (testes).
+    /// Endereço (DSN) do projeto no Sentry. Não fica no código (o repositório é público): entra no .exe na hora
+    /// de publicar, do segredo SENTRY_DSN do GitHub (VJApp.csproj → AssemblyMetadata "SentryDsn"). Compilado sem
+    /// ele (no PC de quem desenvolve, nos testes), o envio a distância fica desligado. VJ_SENTRY_DSN troca (testes).
     /// </summary>
-    const string DefaultDsn = "https://afec04b676101b3501420fdec7fb8580@o4512532592132096.ingest.us.sentry.io/4512532605566976";
+    static readonly string? BuiltInDsn = Assembly.GetEntryAssembly()?.GetCustomAttributes<AssemblyMetadataAttribute>()
+        .FirstOrDefault(a => a.Key == "SentryDsn")?.Value is { Length: > 0 } d ? d : null;
 
-    public static string? Dsn => Environment.GetEnvironmentVariable("VJ_SENTRY_DSN") is { Length: > 0 } env ? env : DefaultDsn.Length > 0 ? DefaultDsn : null;
+    public static string? Dsn => Environment.GetEnvironmentVariable("VJ_SENTRY_DSN") is { Length: > 0 } env ? env : BuiltInDsn;
     public static bool RemoteConfigured => ParseDsn(Dsn) != null;
 
     public static string Version { get; set; } = (Assembly.GetEntryAssembly()?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0").Split('+')[0];
@@ -778,7 +780,20 @@ public static class ErrorReports
         return s.Trim().ToLowerInvariant();
     }
 
-    /// <summary>Tira o nome do usuário do Windows e o nome do computador (vão em caminhos como C:\Users\joao\...).</summary>
+    static readonly Regex RxUrlSecret = new(@"(https?://[^\s""'<>?#]+)[?#][^\s""'<>]*", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    static readonly Regex RxUrlUser = new(@"(https?://)[^/\s@""'<>]+@", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    // "senha=...", "ma2Password":"...", "youVersionKey: ..." (o nome do campo termina com a palavra)
+    static readonly Regex RxKeyValue = new(@"\b(\w*?(?:senha|password|passwd|pwd|token|apikey|api_key|key|secret|chave))([""']?\s*[=:]\s*)(""[^""]*""|'[^']*'|[^\s;,&""'}]+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    static readonly Regex RxBearer = new(@"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    static readonly Regex RxEmail = new(@"[\w.+-]+@[\w-]+\.[\w.-]+", RegexOptions.Compiled);
+    // "Version=10.0.0.0" (nome de biblioteca na pilha) não é IP
+    static readonly Regex RxIpv4 = new(@"(?<![\d.]|Version=)(?:\d{1,3}\.){3}\d{1,3}(?![\d.])", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Tira dos textos o que identifica a pessoa ou abre alguma porta: nome do usuário do Windows e do computador
+    /// (vão em caminhos como C:\Users\joao\...), e-mails, endereços IP (mesa de luz, celular), senhas, chaves e
+    /// tokens (em "senha=...", cabeçalhos e no "?..." de endereços da internet).
+    /// </summary>
     public static string Scrub(string s)
     {
         try
@@ -790,6 +805,12 @@ public static class ErrorReports
             if (user.Length >= 3) s = Regex.Replace(s, $@"\b{Regex.Escape(user)}\b", "<usuário>", RegexOptions.IgnoreCase);
             var machine = Environment.MachineName;
             if (machine.Length >= 3) s = Regex.Replace(s, $@"\b{Regex.Escape(machine)}\b", "<computador>", RegexOptions.IgnoreCase);
+            s = RxUrlUser.Replace(s, "$1");
+            s = RxUrlSecret.Replace(s, "$1?<removido>");
+            s = RxKeyValue.Replace(s, "$1$2<removido>");
+            s = RxBearer.Replace(s, "$1 <removido>");
+            s = RxEmail.Replace(s, "<e-mail>");
+            s = RxIpv4.Replace(s, m => m.Value.Split('.').All(p => int.Parse(p) <= 255) ? "<ip>" : m.Value);
         }
         catch { }
         return s;

@@ -79,6 +79,35 @@ public class ErrorReportsTests : TempDirTest
         if (profile.Length > 3) Assert.DoesNotContain(profile, ErrorReports.Scrub("arquivo em " + profile + "/x"));
     }
 
+    [Theory]
+    [InlineData("senha=abc123 do usuário", "abc123")]
+    [InlineData("{\"ma2Password\":\"segredo\"}", "segredo")]
+    [InlineData("token: eyJhbGciOiJIUzI1NiJ9", "eyJhbGciOiJIUzI1NiJ9")]
+    [InlineData("Authorization: Bearer abcdefghijklmnop", "abcdefghijklmnop")]
+    [InlineData("GET https://api.exemplo.com/v1/biblia?key=XYZ987&q=1 falhou", "XYZ987")]
+    [InlineData("https://usuario:senha@servidor.com/x", "usuario:senha")]
+    [InlineData("mande para joao.silva@gmail.com", "joao.silva@gmail.com")]
+    [InlineData("não conectou em 192.168.0.50:30000", "192.168.0.50")]
+    public void Tira_senhas_chaves_emails_e_ips(string text, string secret)
+    {
+        Assert.DoesNotContain(secret, ErrorReports.Scrub(text));
+    }
+
+    [Fact]
+    public void Nao_estraga_o_que_nao_e_segredo()
+    {
+        const string stack = "at VJApp.MainForm.Trigger(Int32 layer) in D:\\a\\MainForm.cs:line 574, System.Private.CoreLib, Version=10.0.0.0";
+        Assert.Equal(stack, ErrorReports.Scrub(stack));
+        Assert.Equal("The given key 'abc' was not present", ErrorReports.Scrub("The given key 'abc' was not present"));
+    }
+
+    [Fact]
+    public void Sem_endereco_do_painel_o_envio_fica_desligado()
+    {
+        // o endereço só entra no .exe publicado (segredo do GitHub); nos testes e no PC de quem desenvolve, nada vai
+        Assert.False(ErrorReports.RemoteConfigured);
+    }
+
     [Fact]
     public void Erro_da_interface_vem_do_javascript()
     {
