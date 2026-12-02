@@ -21,6 +21,8 @@ sealed class Song
     public string Text { get; set; } = "";
     /// <summary>Cena aplicada à música inteira (null = estilo padrão).</summary>
     public string? SceneId { get; set; }
+    /// <summary>Fundo da música inteira: nome de um clip do grid, tocado quando um slide entra no ar (null = o que estiver no grid).</summary>
+    public string? Background { get; set; }
     /// <summary>
     /// Animação de letra (tipografia cinética): { enabled, transparent, styles: [estilo de cada slide] }.
     /// Guardado como veio da interface; quem desenha é a página da animação.
@@ -34,6 +36,11 @@ sealed record LyricSlide(string? Label, string? Scene, Dictionary<string, string
 {
     /// <summary>Comandos para outros sistemas quando o slide entra no ar (<c>{ma2: Go Executor 1.1}</c>; veja <see cref="OutActions"/>).</summary>
     public List<string> Actions { get; init; } = [];
+    /// <summary>Fundo só deste slide (<c>{fundo: Nome do clip}</c>); null = o da música.</summary>
+    public string? Background { get; init; }
+
+    /// <summary>Fundo que vale para o slide: o dele, senão o da música.</summary>
+    public string? BackgroundFor(Song? song) => Background ?? (string.IsNullOrWhiteSpace(song?.Background) ? null : song!.Background!.Trim());
 }
 
 /// <summary>Uma cena: um estilo de texto com nome, reaproveitável em várias músicas e slides.</summary>
@@ -194,6 +201,7 @@ static class Lyrics
             string? label = null, scene = null;
             var overrides = new Dictionary<string, string>();
             var actions = new List<string>();
+            string? background = null;
             // cabeçalho do slide: rótulo e diretivas, em qualquer ordem
             while (lines.Count > 0)
             {
@@ -203,6 +211,7 @@ static class Lyrics
                 {
                     string key = Fold(m.Groups[1].Value);
                     if (key == "cena") scene = m.Groups[2].Value.Trim();
+                    else if (key == "fundo") background = m.Groups[2].Value.Trim() is { Length: > 0 } bg ? bg : null;
                     else if (OutActions.NormalizeKind(key) is { } kind)
                     {
                         string command = m.Groups[2].Value.Trim();
@@ -219,7 +228,7 @@ static class Lyrics
                 lines.RemoveAt(0);
             }
             if (lines.Count == 0) continue;
-            slides.Add(new LyricSlide(label, scene, overrides, string.Join("\n", lines)) { Actions = actions });
+            slides.Add(new LyricSlide(label, scene, overrides, string.Join("\n", lines)) { Actions = actions, Background = background });
         }
         return slides;
     }

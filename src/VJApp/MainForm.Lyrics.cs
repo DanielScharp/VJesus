@@ -127,7 +127,31 @@ sealed partial class MainForm
         _liveText = slides[_liveSlide].Text;
         _blank = false;
         if (fire) FireActions(slides[_liveSlide].Actions, $"{song.Title}, slide {_liveSlide + 1}");
+        ApplyLyricsBackground(slides[_liveSlide].BackgroundFor(song), warn: fire);
         UpdateLyricsOutput();
+    }
+
+    /// <summary>
+    /// Fundo escolhido na letra (na música ou só no slide): toca o clip com esse nome, se ainda não estiver no ar.
+    /// A troca usa a transição da layer, como clicar no grid.
+    /// </summary>
+    void ApplyLyricsBackground(string? name, bool warn)
+    {
+        if (name == null) return;
+        if (ClipFind.ByName(_comp, name) is not { } hit)
+        {
+            if (warn) Send(new { type = "error", message = $"Fundo \"{name}\": não achei um clip com esse nome no grid." });
+            return;
+        }
+        var layer = _comp.Layers[hit.Layer];
+        if (layer.PlayingClip == hit.Clip) return; // já está no ar
+        if (layer.PlayingClip?.Kind == ClipKind.Lyrics)
+        {
+            if (warn) Send(new { type = "error", message = $"O fundo \"{name}\" está na mesma layer do clip Letras ({layer.Name}). Coloque o fundo numa layer de baixo." });
+            return;
+        }
+        Trigger(hit.Layer, hit.Column, hit.Clip, hit.DeckId);
+        SendComposition(withThumbs: false);
     }
 
     /// <summary>Fim da música: tira a letra do telão e da tela de retorno (atual e próximo).</summary>

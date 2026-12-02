@@ -3,12 +3,15 @@
 //   [Refrão]                                   rótulo da seção (não vai para o telão)
 //   {cena: Destaque}                           cena só deste slide
 //   {estilo: tamanho=110; cor=#FFCC00; ...}    ajustes só deste slide
+//   {fundo: Céu azul}                          fundo só deste slide (nome de um clip do grid)
 //   {ma2: Go Executor 1.1} {osc: /x 1} {midi: nota 60}   comandos para outros sistemas ao entrar no ar
 // e dentro do texto: <b> <i> <u> <cor #RRGGBB> <tam 130%> formatam trechos.
 
 export type SlideOverrides = Record<string, string>
 /** actions: "ma2: Go Executor 1.1", "osc: /cue 1", "midi: nota 60" (mandados quando o slide entra no ar) */
-export type Slide = { label: string | null; scene: string | null; overrides: SlideOverrides; text: string; actions: string[] }
+export type Slide = { label: string | null; scene: string | null; overrides: SlideOverrides; text: string; actions: string[]
+  /** fundo só deste slide (nome de um clip do grid); null = o da música */
+  background: string | null }
 
 /** Tipos de comando para outros sistemas (mesma regra de OutActions.NormalizeKind no C#). */
 export function actionKind(raw: string): 'ma2' | 'osc' | 'midi' | null {
@@ -45,12 +48,14 @@ export function parseBlock(block: string): Slide | null {
   let scene: string | null = null
   const overrides: SlideOverrides = {}
   const actions: string[] = []
+  let background: string | null = null
   while (lines.length > 0) {
     let m: RegExpExecArray | null
     if ((m = LABEL.exec(lines[0]))) label = m[1]
     else if ((m = DIRECTIVE.exec(lines[0]))) {
       const key = normalize(m[1].trim())
       if (key === 'cena') scene = m[2].trim()
+      else if (key === 'fundo') background = m[2].trim() || null
       else if (actionKind(key)) { if (m[2].trim()) actions.push(`${actionKind(key)}: ${m[2].trim()}`) }
       else if (key === 'estilo')
         for (const part of m[2].split(';')) {
@@ -61,7 +66,7 @@ export function parseBlock(block: string): Slide | null {
     lines.shift()
   }
   if (lines.length === 0) return null
-  return { label, scene, overrides, text: lines.join('\n'), actions }
+  return { label, scene, overrides, text: lines.join('\n'), actions, background }
 }
 
 export function splitSlides(text: string): Slide[] {
@@ -72,6 +77,7 @@ export function serializeSlide(s: Slide): string {
   const lines: string[] = []
   if (s.label) lines.push(`[${s.label}]`)
   if (s.scene) lines.push(`{cena: ${s.scene}}`)
+  if (s.background) lines.push(`{fundo: ${s.background.replace(/[{}\n]/g, ' ').trim()}}`)
   const o = Object.entries(s.overrides).filter(([, v]) => v !== '')
   if (o.length) lines.push(`{estilo: ${o.map(([k, v]) => `${k}=${v}`).join('; ')}}`)
   for (const a of s.actions ?? []) {
@@ -163,13 +169,13 @@ export function parseRich(text: string): RichRun[] {
 /** Linhas de texto de um slide, sem as vazias. */
 function slideLines(s: Slide) { return s.text.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim().length > 0) }
 
-/** Pedaços de n linhas; o primeiro mantém o rótulo e os comandos (luz etc.); todos mantêm a cena e os ajustes do slide. */
+/** Pedaços de n linhas; o primeiro mantém o rótulo e os comandos (luz etc.); todos mantêm a cena, o fundo e os ajustes do slide. */
 function chunk(s: Slide, n: number): Slide[] {
   const lines = slideLines(s)
   if (n <= 0 || lines.length <= n) return [s]
   const out: Slide[] = []
   for (let i = 0; i < lines.length; i += n)
-    out.push({ label: i === 0 ? s.label : null, scene: s.scene, overrides: { ...s.overrides }, text: lines.slice(i, i + n).join('\n'), actions: i === 0 ? [...s.actions] : [] })
+    out.push({ label: i === 0 ? s.label : null, scene: s.scene, overrides: { ...s.overrides }, text: lines.slice(i, i + n).join('\n'), actions: i === 0 ? [...s.actions] : [], background: s.background })
   return out
 }
 
@@ -200,4 +206,18 @@ export function mergeSlideWithNext(text: string, index: number): string {
 /** Quantas linhas tem o maior slide. */
 export function maxLinesPerSlide(text: string) {
   return Math.max(0, ...splitSlides(text).map((s) => slideLines(s).length))
+}
+
+/** Clips do grid que podem ser fundo da letra (todas as abas; o clip Letras não conta), sem nomes repetidos. */
+export function backgroundChoices(comp: { layers: { clips: ({ kind: string; name: string } | null)[] }[]; decks: { name: string; clips?: ({ kind: string; name: string } | null)[][] }[]; currentDeck: number } | null) {
+  const out: { name: string; where: string; count: number }[] = []
+  const add = (c: { kind: string; name: string } | null | undefined, where: string) => {
+    if (!c || c.kind === 'lyrics' || !c.name.trim()) return
+    const same = out.find((o) => normalize(o.name.trim()) === normalize(c.name.trim()))
+    if (same) same.count++; else out.push({ name: c.name.trim(), where, count: 1 })
+  }
+  if (!comp) return out
+  comp.layers.forEach((l, li) => l.clips.forEach((c) => add(c, comp.decks[comp.currentDeck]?.name ?? `layer ${li + 1}`)))
+  comp.decks.forEach((d, di) => { if (di !== comp.currentDeck) d.clips?.forEach((row) => row.forEach((c) => add(c, d.name))) })
+  return out
 }

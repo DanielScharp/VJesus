@@ -100,7 +100,9 @@ export type OutInfo = { settings: OutSettings; ma2Status: string; midiOutputs: s
 
 export type StreamingInfo = { spout: string | null; ndi: string | null; ndiAvailable: boolean }
 
-export type Song = { id: string; title: string; artist: string; text: string; sceneId?: string | null; updatedAt?: string; kinetic?: SongKinetic | null }
+export type Song = { id: string; title: string; artist: string; text: string; sceneId?: string | null; updatedAt?: string; kinetic?: SongKinetic | null
+  /** fundo da música inteira: nome de um clip do grid (null = o que estiver no grid) */
+  background?: string | null }
 export type LyricScene = { id: string; name: string; style: LyricStyle }
 export type LyricStyle = {
   fontFamily: string; fontSize: number; bold: boolean; italic: boolean; uppercase: boolean; align: 'left' | 'center' | 'right'
