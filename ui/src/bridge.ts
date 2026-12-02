@@ -397,7 +397,7 @@ export type UiMessage =
   | { type: 'carouselStep'; deckId: string; direction: 1 | -1 }
   | { type: 'updateCheck' | 'updateDownload' | 'updateInstall' }
   | { type: 'performanceGet' | 'performanceTest' }
-  | { type: 'errorsGet' | 'errorsSeen' | 'errorsClear' | 'errorsFolder' | 'errorsExport' | 'errorsReport' | 'errorsSendNow' }
+  | { type: 'errorsGet' | 'errorsSeen' | 'errorsClear' | 'errorsFolder' | 'errorsExport' | 'errorsReport' | 'errorsSendNow' | 'errorsTest' }
   | { type: 'errorsRemote'; on: boolean }
   | { type: 'uiError'; message: string; stack?: string | null; where?: string }
   | { type: 'panicToggle'; on?: boolean }

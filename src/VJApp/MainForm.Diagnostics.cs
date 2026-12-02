@@ -82,6 +82,13 @@ sealed partial class MainForm
                 ErrorReports.SetRemote((bool?)msg["on"] == true);
                 SendErrors();
                 break;
+            case "errorsTest":
+                // erro de verdade (com pilha), para conferir a lista e, com o envio ligado, se chega no painel
+                try { throw new InvalidOperationException("Erro de teste gerado pelo botão em Erros e travamentos (pode ignorar)"); }
+                catch (Exception ex) { ErrorReports.Record("teste", ex); }
+                _ = Task.Run(async () => { await ErrorReports.FlushAsync(); BeginInvoke(SendErrors); });
+                SendErrors();
+                break;
             case "errorsSendNow":
                 _ = Task.Run(async () => { await ErrorReports.FlushAsync(); BeginInvoke(SendErrors); });
                 break;

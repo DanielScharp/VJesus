@@ -99,6 +99,7 @@ export function ErrorsDialog({ onClose }: { onClose: () => void }) {
 
         <div className="modal-actions errors-actions-row">
           {groups.length > 0 && <button className="danger-text" onClick={() => { if (window.confirm('Apagar a lista de erros deste computador?')) send({ type: 'errorsClear' }) }}>Limpar</button>}
+          <button onClick={() => send({ type: 'errorsTest' })} title="Anota um erro de mentira para conferir esta lista e, com o envio ligado, se ele chega ao desenvolvedor">Gerar erro de teste</button>
           <button onClick={() => send({ type: 'errorsFolder' })} title={st?.folder}>Abrir pasta</button>
           {groups.length > 0 && <button onClick={() => send({ type: 'errorsReport' })}>{copied ? 'Copiado ✔' : 'Copiar relatório'}</button>}
           {r?.on && r.pending > 0 && <button onClick={() => send({ type: 'errorsSendNow' })}>Enviar agora</button>}
