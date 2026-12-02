@@ -30,7 +30,11 @@ sealed class Song
 }
 
 /// <summary>Um slide pronto para projetar.</summary>
-sealed record LyricSlide(string? Label, string? Scene, Dictionary<string, string> Overrides, string Text);
+sealed record LyricSlide(string? Label, string? Scene, Dictionary<string, string> Overrides, string Text)
+{
+    /// <summary>Comandos para outros sistemas quando o slide entra no ar (<c>{ma2: Go Executor 1.1}</c>; veja <see cref="OutActions"/>).</summary>
+    public List<string> Actions { get; init; } = [];
+}
 
 /// <summary>Uma cena: um estilo de texto com nome, reaproveitável em várias músicas e slides.</summary>
 sealed class LyricScene
@@ -189,6 +193,7 @@ static class Lyrics
             var lines = block.Split('\n').Select(l => l.TrimEnd()).Where(l => l.Length > 0).ToList();
             string? label = null, scene = null;
             var overrides = new Dictionary<string, string>();
+            var actions = new List<string>();
             // cabeçalho do slide: rótulo e diretivas, em qualquer ordem
             while (lines.Count > 0)
             {
@@ -198,6 +203,11 @@ static class Lyrics
                 {
                     string key = Fold(m.Groups[1].Value);
                     if (key == "cena") scene = m.Groups[2].Value.Trim();
+                    else if (OutActions.NormalizeKind(key) is { } kind)
+                    {
+                        string command = m.Groups[2].Value.Trim();
+                        if (command.Length > 0) actions.Add($"{kind}: {command}");
+                    }
                     else if (key == "estilo")
                         foreach (var part in m.Groups[2].Value.Split(';', StringSplitOptions.RemoveEmptyEntries))
                         {
@@ -209,7 +219,7 @@ static class Lyrics
                 lines.RemoveAt(0);
             }
             if (lines.Count == 0) continue;
-            slides.Add(new LyricSlide(label, scene, overrides, string.Join("\n", lines)));
+            slides.Add(new LyricSlide(label, scene, overrides, string.Join("\n", lines)) { Actions = actions });
         }
         return slides;
     }

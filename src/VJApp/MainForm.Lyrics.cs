@@ -34,7 +34,7 @@ sealed partial class MainForm
                 LyricsChanged(sendLibrary: false);
                 Send(new { type = "lyricsSong", song }); // só a música que mudou, não a biblioteca inteira
                 // se é a música no telão, reprojeta o slide atual com o texto novo
-                if (_liveSongId == song.Id && _liveSlide >= 0) ShowSlide(song.Id, _liveSlide);
+                if (_liveSongId == song.Id && _liveSlide >= 0) ShowSlide(song.Id, _liveSlide, fire: false);
                 break;
             }
             case "lyricsDelete":
@@ -114,7 +114,8 @@ sealed partial class MainForm
         }
     }
 
-    void ShowSlide(string songId, int slide)
+    /// <param name="fire">false = só reprojeta (texto editado, recuperação): não manda os comandos do slide de novo.</param>
+    void ShowSlide(string songId, int slide, bool fire = true)
     {
         var song = _lyrics.Songs.FirstOrDefault(s => s.Id == songId);
         if (song == null) return;
@@ -125,6 +126,7 @@ sealed partial class MainForm
         _liveSlide = Math.Clamp(slide, 0, slides.Count - 1);
         _liveText = slides[_liveSlide].Text;
         _blank = false;
+        if (fire) FireActions(slides[_liveSlide].Actions, $"{song.Title}, slide {_liveSlide + 1}");
         UpdateLyricsOutput();
     }
 
@@ -146,7 +148,10 @@ sealed partial class MainForm
     {
         if (_liveBible != null) { StepBible(direction); return; }
         if (_liveSongId == null) return;
-        ShowSlide(_liveSongId, _liveSlide + direction);
+        // no último (ou no primeiro) slide, "próximo" só reprojeta: não repete o comando de luz dele
+        int count = _lyrics.Songs.FirstOrDefault(s => s.Id == _liveSongId) is { } song ? LyricsLibrary.Slides(song.Text).Count : 0;
+        int target = _liveSlide + direction;
+        ShowSlide(_liveSongId, target, fire: target >= 0 && target < count);
     }
 
     /// <summary>Estilo do que está no telão: cena da música, cena e ajustes do slide.</summary>

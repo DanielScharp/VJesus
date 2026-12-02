@@ -4,6 +4,7 @@ import { BLEND_MODES, send, type BlendMode, type Clip, type ClipNext, type ClipP
 import { BLEND_LABELS } from './ClipGrid'
 import { EffectsPanel } from './EffectsPanel'
 import { CornerControls } from './ShapeControls'
+import { OutActionsEditor } from './OutActions'
 
 export const DEFAULT_PROPS: ClipProps = { speed: 1, fit: 'encaixar', zoom: 1, offsetX: 0, offsetY: 0, volume: 1, end: 'repetir', rotation: 0, width: 1, height: 1, radius: [0, 0, 0, 0], effects: [] }
 
@@ -188,7 +189,7 @@ export function ClipPropsPanel({ clip, layer, column, playing, library, onClose,
           <h2>Propriedades do clip: <span className="fx-target">{name}</span> <span className="meta">· layer {layer + 1}, coluna {column + 1}{playing ? ' · no ar' : ' · não está tocando'}</span></h2>
           {(clip.kind === 'video' || clip.kind === 'presentation') && clip.path && <button className="small" onClick={() => setViewing(true)} title="Mostra o conteúdo só aqui no seu monitor, sem mandar para os telões">👁 Ver</button>}
           {!playing && <button className="small" onClick={() => send({ type: 'trigger', layer, column })} title="Toca este clip no telão">Tocar no telão</button>}
-          <button className="small" onClick={() => { update({ ...DEFAULT_PROPS, effects: p.effects }) }} title="Volta velocidade, ajuste, posição, volume e fim ao padrão">Padrão</button>
+          <button className="small" onClick={() => { update({ ...DEFAULT_PROPS, effects: p.effects, actions: p.actions }) }} title="Volta velocidade, ajuste, posição, volume e fim ao padrão">Padrão</button>
           <button className="small" onClick={onClose}>Fechar</button>
         </div>
         <label className="clip-props-name">Nome
@@ -239,6 +240,9 @@ export function ClipPropsPanel({ clip, layer, column, playing, library, onClose,
               </>
             )}
             {!hasPicture && <p className="meta">Este tipo de clip não tem velocidade nem ajuste de tela; use os efeitos ao lado.</p>}
+            <PropGroup title={`Ao entrar no ar (luz e outros sistemas)${p.actions?.length ? ` · ${p.actions.length}` : ''}`}>
+              <OutActionsEditor what="clip" actions={p.actions} onChange={(actions) => update({ actions })} />
+            </PropGroup>
           </div>
           <div className="clip-fx">
             <EffectsPanel library={library} target={clipTarget(layer, column)} targetName={`clip ${name}`} chain={chain} onChange={setChain} />

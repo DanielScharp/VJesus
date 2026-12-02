@@ -26,6 +26,7 @@ import { MonitorsBar } from './MonitorsBar'
 import { AttacksBar } from './AttacksBar'
 import { MappingEditor } from './MappingEditor'
 import { ControlPanel, MidiLearnLayer, StreamingPanel } from './ControlPanel'
+import { OutPanel } from './OutActions'
 import { createPortal } from 'react-dom'
 import { getPreview, PreviewImg, useStats, useTempo } from './live'
 import './App.css'
@@ -251,8 +252,9 @@ function App() {
       {connOpen && createPortal(
         <div className="modal-back" onMouseDown={() => setConnOpen(false)}>
           <div className="modal conn-dialog" onMouseDown={(e) => e.stopPropagation()}>
-            <h3>Conexões: celular, MIDI, OSC, Holyrics, Spout e NDI</h3>
+            <h3>Conexões: celular, MIDI, OSC, grandMA2, Holyrics, Spout e NDI</h3>
             <ControlPanel info={control} learn={learn} onLearn={startLearn} />
+            <OutPanel />
             <HolyricsPanel />
             {streaming && <StreamingPanel info={streaming} />}
             <div className="modal-actions"><button onClick={() => setConnOpen(false)}>Fechar</button></div>

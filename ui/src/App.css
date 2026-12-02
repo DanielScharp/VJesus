@@ -1456,3 +1456,14 @@ header.topbar .stats .usage.high b { color: #ff6b6b; }
 .media-grid > .media-folder-card { align-self: stretch; }
 /* "mostrar na pasta" fica ao lado do "ver" também na biblioteca estreita */
 .media-lib.compact .media-meta .reveal-btn { display: inline-block; }
+
+/* comandos para grandMA2 / OSC / MIDI (slides e clips) */
+.out-actions { display: flex; flex-direction: column; gap: 6px; }
+.out-actions .out-action-row { flex-wrap: nowrap; gap: 6px; align-items: center; }
+.out-actions .out-action-row input.name { flex: 1; min-width: 0; margin: 0; }
+.out-actions label.mini { display: inline-flex; gap: 4px; align-items: center; grid-template-columns: none; font-size: 12px; }
+.out-actions label.mini input.name { margin: 0; }
+.out-presets { flex-wrap: wrap; gap: 6px; align-items: center; }
+.out-panel h3 { margin: 10px 0 4px; font-size: 13px; }
+.out-panel .hr-fields label { grid-template-columns: 90px 0 minmax(0, 1fr); }
+.out-log { margin-top: 8px; max-height: 160px; overflow-y: auto; font-size: 12px; font-family: Consolas, monospace; }

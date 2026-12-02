@@ -3,10 +3,29 @@
 //   [Refrão]                                   rótulo da seção (não vai para o telão)
 //   {cena: Destaque}                           cena só deste slide
 //   {estilo: tamanho=110; cor=#FFCC00; ...}    ajustes só deste slide
+//   {ma2: Go Executor 1.1} {osc: /x 1} {midi: nota 60}   comandos para outros sistemas ao entrar no ar
 // e dentro do texto: <b> <i> <u> <cor #RRGGBB> <tam 130%> formatam trechos.
 
 export type SlideOverrides = Record<string, string>
-export type Slide = { label: string | null; scene: string | null; overrides: SlideOverrides; text: string }
+/** actions: "ma2: Go Executor 1.1", "osc: /cue 1", "midi: nota 60" (mandados quando o slide entra no ar) */
+export type Slide = { label: string | null; scene: string | null; overrides: SlideOverrides; text: string; actions: string[] }
+
+/** Tipos de comando para outros sistemas (mesma regra de OutActions.NormalizeKind no C#). */
+export function actionKind(raw: string): 'ma2' | 'osc' | 'midi' | null {
+  const k = normalize(raw.trim()).replace(/\s+/g, '')
+  if (['ma2', 'ma', 'grandma2', 'grandma', 'gma2'].includes(k)) return 'ma2'
+  if (k === 'osc' || k === 'midi') return k
+  return null
+}
+
+/** "ma2: Go Executor 1.1" → ['ma2', 'Go Executor 1.1'] */
+export function splitAction(action: string): ['ma2' | 'osc' | 'midi', string] | null {
+  const i = action.indexOf(':')
+  if (i <= 0) return null
+  const kind = actionKind(action.slice(0, i))
+  const cmd = action.slice(i + 1).trim()
+  return kind && cmd ? [kind, cmd] : null
+}
 
 const LABEL = /^\s*\[(.+?)\]\s*$/
 const DIRECTIVE = /^\s*\{\s*([^:}]+?)\s*:\s*([^}]*)\}\s*$/
@@ -25,12 +44,14 @@ export function parseBlock(block: string): Slide | null {
   let label: string | null = null
   let scene: string | null = null
   const overrides: SlideOverrides = {}
+  const actions: string[] = []
   while (lines.length > 0) {
     let m: RegExpExecArray | null
     if ((m = LABEL.exec(lines[0]))) label = m[1]
     else if ((m = DIRECTIVE.exec(lines[0]))) {
       const key = normalize(m[1].trim())
       if (key === 'cena') scene = m[2].trim()
+      else if (actionKind(key)) { if (m[2].trim()) actions.push(`${actionKind(key)}: ${m[2].trim()}`) }
       else if (key === 'estilo')
         for (const part of m[2].split(';')) {
           const [k, ...v] = part.split('=')
@@ -40,7 +61,7 @@ export function parseBlock(block: string): Slide | null {
     lines.shift()
   }
   if (lines.length === 0) return null
-  return { label, scene, overrides, text: lines.join('\n') }
+  return { label, scene, overrides, text: lines.join('\n'), actions }
 }
 
 export function splitSlides(text: string): Slide[] {
@@ -53,6 +74,10 @@ export function serializeSlide(s: Slide): string {
   if (s.scene) lines.push(`{cena: ${s.scene}}`)
   const o = Object.entries(s.overrides).filter(([, v]) => v !== '')
   if (o.length) lines.push(`{estilo: ${o.map(([k, v]) => `${k}=${v}`).join('; ')}}`)
+  for (const a of s.actions ?? []) {
+    const sp = splitAction(a)
+    if (sp) lines.push(`{${sp[0]}: ${sp[1].replace(/[{}\n]/g, ' ').trim()}}`)
+  }
   lines.push(s.text.trim())
   return lines.join('\n')
 }
@@ -138,13 +163,13 @@ export function parseRich(text: string): RichRun[] {
 /** Linhas de texto de um slide, sem as vazias. */
 function slideLines(s: Slide) { return s.text.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim().length > 0) }
 
-/** Pedaços de n linhas; o primeiro mantém o rótulo; todos mantêm a cena e os ajustes do slide. */
+/** Pedaços de n linhas; o primeiro mantém o rótulo e os comandos (luz etc.); todos mantêm a cena e os ajustes do slide. */
 function chunk(s: Slide, n: number): Slide[] {
   const lines = slideLines(s)
   if (n <= 0 || lines.length <= n) return [s]
   const out: Slide[] = []
   for (let i = 0; i < lines.length; i += n)
-    out.push({ label: i === 0 ? s.label : null, scene: s.scene, overrides: { ...s.overrides }, text: lines.slice(i, i + n).join('\n') })
+    out.push({ label: i === 0 ? s.label : null, scene: s.scene, overrides: { ...s.overrides }, text: lines.slice(i, i + n).join('\n'), actions: i === 0 ? [...s.actions] : [] })
   return out
 }
 

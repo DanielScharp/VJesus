@@ -2,6 +2,7 @@ import { ColorInput } from './ColorInput'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { send, type Composition, type LyricScene, type LyricStyle, type LyricsState, type Song } from './bridge'
 import { maxLinesPerSlide, mergeSlideWithNext, normalize, rechunkLyrics, replaceSlide, splitSlideAt, SLIDE_TRANSITIONS, splitSlides, stripTags, WORD_ANIMS, type Slide } from './lyrics'
+import { OutActionsEditor } from './OutActions'
 import { RichText } from './RichText'
 import { matches } from './shortcuts'
 import { FontsBox } from './FontsBox'
@@ -235,6 +236,7 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
                       {i + 1}{sl.label && ` · ${sl.label}`}
                       {sl.scene && <em className="badge">{sl.scene}</em>}
                       {custom && <em className="badge">ajustado</em>}
+                      {sl.actions.length > 0 && <em className="badge" title={sl.actions.join('\n')}>💡 {sl.actions.length}</em>}
                       <button className="small edit" title="Dividir este slide ao meio"
                         disabled={sl.text.split('\n').filter((l) => l.trim()).length < 2}
                         onClick={(e) => { e.stopPropagation(); setUndo({ id: song.id, text: song.text }); saveSong({ ...song, text: splitSlideAt(song.text, i) }) }}>✂</button>
@@ -556,6 +558,8 @@ function SlideEditor({ index, slide, scenes, fonts, songSceneName, onSave, onCan
             <option value="nao">Sem caixa</option>
           </select>
         </label>
+        <h3>Ao entrar no ar (luz e outros sistemas)</h3>
+        <OutActionsEditor what="slide" actions={draft.actions} onChange={(actions) => setDraft({ ...draft, actions })} />
       </div>
 
       <div className="row">

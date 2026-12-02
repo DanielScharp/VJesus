@@ -116,7 +116,8 @@ sealed partial class MainForm
             return;
         }
 
-        // 4) recoloca no telão o que estava tocando
+        // 4) recoloca no telão o que estava tocando (sem repetir os comandos de luz dos clips)
+        _actionsMuted++;
         BeginTriggerGroup();
         foreach (var item in playing)
         {
@@ -135,6 +136,7 @@ sealed partial class MainForm
             catch (Exception ex) { Program.LogError("motor (recolocar)", ex); }
         }
         EndTriggerGroup();
+        _actionsMuted--;
         SendComposition(withThumbs: false);
         Send(new { type = "error", message = "A placa de vídeo parou por um instante. O VJesus religou o motor e recolocou o telão." });
     }
