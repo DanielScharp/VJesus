@@ -79,7 +79,7 @@ public static class ErrorReports
     /// Endereço (DSN) do projeto no Sentry. É feito para ficar dentro do programa (só permite mandar erros, não ler).
     /// Vazio = envio a distância desligado nesta versão. A variável de ambiente VJ_SENTRY_DSN troca (testes).
     /// </summary>
-    const string DefaultDsn = "";
+    const string DefaultDsn = "https://afec04b676101b3501420fdec7fb8580@o4512532592132096.ingest.us.sentry.io/4512532605566976";
 
     public static string? Dsn => Environment.GetEnvironmentVariable("VJ_SENTRY_DSN") is { Length: > 0 } env ? env : DefaultDsn.Length > 0 ? DefaultDsn : null;
     public static bool RemoteConfigured => ParseDsn(Dsn) != null;
