@@ -19,6 +19,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\VJApp\Model\*.cs" Link="App\Model\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\VJApp\SafeFile.cs" Link="App\SafeFile.cs" />
+    <Compile Include="..\..\src\VJApp\ErrorReports.cs" Link="App\ErrorReports.cs" />
     <Compile Include="..\..\src\VJApp\Control\OscServer.cs" Link="App\OscServer.cs" />
   </ItemGroup>
 </Project>

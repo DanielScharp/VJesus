@@ -13,6 +13,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
+    <!-- a pilha dos erros (Menu → Erros e travamentos e o painel) mostra o arquivo e a linha do código -->
+    <DebugType>embedded</DebugType>
     <UiDir>$(MSBuildProjectDirectory)\..\..\ui\</UiDir>
   </PropertyGroup>
 
@@ -38,6 +40,12 @@
   <ItemGroup>
     <None Include="Remote\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Shaders\**\*.hlsl" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Endereço do painel de erros (Sentry): não fica no código (o repositório é público). Na hora de publicar,
+       o GitHub passa o segredo SENTRY_DSN como variável de ambiente e ele entra no .exe. Sem ele, o envio fica desligado. -->
+  <ItemGroup Condition="'$(SENTRY_DSN)' != ''">
+    <AssemblyMetadata Include="SentryDsn" Value="$(SENTRY_DSN)" />
   </ItemGroup>
 
   <ItemGroup>

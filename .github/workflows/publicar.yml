@@ -64,7 +64,11 @@ jobs:
       - name: Gerar o pacote
         if: steps.versao.outputs.publicar == 'sim'
         shell: pwsh
+        env:
+          # endereço do painel de erros (Sentry); fica em Settings → Secrets and variables → Actions, nunca no código
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: |
+          if (-not $env:SENTRY_DSN) { throw 'Falta o segredo SENTRY_DSN (Settings → Secrets and variables → Actions): sem ele a versão sairia sem o envio de erros.' }
           ./scripts/gerar-pacote.ps1 -Versao '${{ steps.versao.outputs.versao }}'
 
       - name: Criar a release

@@ -1484,3 +1484,25 @@ header.topbar .stats .usage.high b { color: #ff6b6b; }
 .nav-tabs .nav-tab.active { color: var(--accent); background: var(--panel); border-color: var(--line) var(--line) var(--panel); font-weight: 600; }
 .conn-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-top: 4px; }
 .conn-dialog { min-height: min(420px, 90vh); }
+
+/* ---------- erros e travamentos ---------- */
+.modal.errors-dialog { width: min(820px, 94vw); }
+.errors-list { display: flex; flex-direction: column; gap: 4px; overflow: auto; min-height: 0; }
+.errors-item { border: 1px solid var(--line); border-radius: 6px; }
+.errors-item.lvl-fatal { border-left: 3px solid #ff5a5a; }
+.errors-item.lvl-warning { border-left: 3px solid #e0a030; }
+.errors-head { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; background: none; border: 0; padding: 6px 8px; }
+.errors-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.errors-level.lvl-fatal { background: #8b1d1d; color: #fff; }
+.errors-level.lvl-warning { background: #7a5a10; color: #fff; }
+.errors-body { padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 4px; }
+.errors-body h4 { margin: 6px 0 2px; font-size: 12px; }
+.errors-actions { margin: 0; padding-left: 22px; font-size: 12px; display: flex; flex-direction: column; gap: 1px; }
+.errors-details { margin: 0; max-height: 220px; overflow: auto; font-size: 11px; white-space: pre-wrap; word-break: break-word; background: rgba(0, 0, 0, .25); padding: 6px; border-radius: 4px; user-select: text; }
+.errors-remote { border-top: 1px solid var(--line); padding-top: 8px; }
+.errors-actions-row { gap: 6px; flex-wrap: wrap; }
+.errors-new { margin-left: 8px; background: #8b1d1d; color: #fff; }
+.errors-consent { position: fixed; right: 20px; bottom: 20px; z-index: 40; max-width: 380px; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); font-size: 13px; }
+.errors-consent small { color: var(--muted); }
+.errors-consent .row { gap: 6px; flex-wrap: wrap; }
+.boot-error { padding: 24px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
