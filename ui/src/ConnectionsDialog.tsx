@@ -41,18 +41,16 @@ export function ConnectionsDialog({ control, streaming, learn, onLearn, onClose 
   return (
     <div className="modal conn-dialog" onMouseDown={(e) => e.stopPropagation()}>
       <h3>Conexões</h3>
-      <div className="conn-tabs">
+      <nav className="nav-tabs" role="tablist">
         {GROUPS.map((g) => (
-          <div key={g.title} className="conn-group" title={g.hint}>
-            <span className="conn-group-title">{g.title}</span>
-            <div className="row tabs">
-              {g.tabs.map(([id, label, title]) => (
-                <button key={id} className={`small ${tab === id ? 'active' : ''}`} title={title} onClick={() => pick(id)}>{label}</button>
-              ))}
-            </div>
+          <div key={g.title} className="nav-group">
+            <span className="nav-group-title" title={g.hint}>{g.title}</span>
+            {g.tabs.map(([id, label, title]) => (
+              <button key={id} role="tab" aria-selected={tab === id} className={`nav-tab ${tab === id ? 'active' : ''}`} title={title} onClick={() => pick(id)}>{label}</button>
+            ))}
           </div>
         ))}
-      </div>
+      </nav>
       <div className="conn-body">
         {(tab === 'remote' || tab === 'osc' || tab === 'midi') && <ControlPanel info={control} learn={learn} onLearn={onLearn} part={tab} />}
         {tab === 'holyrics' && <HolyricsPanel />}
