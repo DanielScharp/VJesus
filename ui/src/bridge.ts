@@ -210,6 +210,17 @@ export type PreviewRequest =
   | { kind: 'text' | 'notice'; text: string }
   | { kind: 'timer'; seconds: number }
 
+/** Menu → Erros e travamentos: os erros deste PC agrupados e o envio automático para o desenvolvedor. */
+export type ErrorAction = { time: string; text: string; count: number }
+export type ErrorGroup = {
+  fingerprint: string; title: string; where: string; level: 'fatal' | 'error' | 'warning'; count: number; first: string; last: string; versions: string[]
+  latest: { time: string; version: string; details: string | null; live: string | null; system: string | null; uptimeSeconds: number; actions: ErrorAction[] }
+}
+export type ErrorsState = {
+  groups: ErrorGroup[]; total: number; folder: string; seenUntil: string
+  remote: { configured: boolean; on: boolean | null; pending: number; lastSent: string | null; lastError: string | null; id: string }
+}
+
 export type EngineMessage =
   | { type: 'clipPreviewInfo'; id: string; kind: string; name: string; url?: string | null; slides: string[]; path?: string | null; clipKind?: string | null }
   | { type: 'screenColor'; id: string; color: string | null }
@@ -267,6 +278,9 @@ export type EngineMessage =
   | { type: 'outputPreview'; screenId: string | null; data: string }
   | { type: 'ledTest'; mode: 'off' | 'regua' | 'partes' }
   | ({ type: 'performance' } & PerformanceState)
+  | ({ type: 'errors' } & ErrorsState)
+  | { type: 'errorsBadge'; unseen: number; total: number; ask: boolean }
+  | { type: 'errorsReport'; text: string }
   | ({ type: 'panic' } & PanicState)
   | ({ type: 'holyrics' } & HolyricsState)
   | ({ type: 'outInfo' } & OutInfo)
@@ -383,6 +397,9 @@ export type UiMessage =
   | { type: 'carouselStep'; deckId: string; direction: 1 | -1 }
   | { type: 'updateCheck' | 'updateDownload' | 'updateInstall' }
   | { type: 'performanceGet' | 'performanceTest' }
+  | { type: 'errorsGet' | 'errorsSeen' | 'errorsClear' | 'errorsFolder' | 'errorsExport' | 'errorsReport' | 'errorsSendNow' }
+  | { type: 'errorsRemote'; on: boolean }
+  | { type: 'uiError'; message: string; stack?: string | null; where?: string }
   | { type: 'panicToggle'; on?: boolean }
   | { type: 'panicBrowse' }
   | { type: 'panicBrowseVideo' }

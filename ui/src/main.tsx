@@ -7,12 +7,17 @@ import { KineticLiveApp } from './KineticLiveApp.tsx'
 import './App.css'
 import './numberEdit'
 import './rangeFill'
+import { ErrorBoundary, installErrorReporting } from './errorReport'
 
 // a mesma UI serve a janela de controle e a tela de retorno (index.html#stage)
 const isStage = location.hash === '#stage'
+const where = isStage ? 'interface (retorno)' : location.hash === '#kinetic' ? 'interface (letra animada)' : 'interface (tela)'
+installErrorReporting(where)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {isStage ? <StageApp /> : location.hash === '#kinetic' ? <KineticLiveApp /> : <App />}
+    <ErrorBoundary where={where}>
+      {isStage ? <StageApp /> : location.hash === '#kinetic' ? <KineticLiveApp /> : <App />}
+    </ErrorBoundary>
   </StrictMode>,
 )

@@ -20,6 +20,11 @@ static class Program
             return;
         }
         AppInfo.MigrateOldData();
+        // registro de erros: percebe se a última vez fechou sem aviso e começa a anotar as ações desta sessão
+        ErrorReports.Version = MainForm.CurrentVersion;
+        ErrorReports.StartSession(CrashEventLog.Describe);
+        // Windows desligando ou reiniciando com o programa aberto: não é queda
+        Microsoft.Win32.SystemEvents.SessionEnding += (_, _) => ErrorReports.EndSession();
         // uma cópia por dia dos arquivos que dão trabalho para refazer (últimos 7 dias em %AppData%\VJesus\copias)
         Task.Run(() => SafeFile.DailyBackup(new[] { "letras.json", "culto.json", "composicao.json", "biblioteca.json", "mapeamento.json", "retorno.json", "ataques.json" }
             .Select(f => Path.Combine(AppInfo.DataDir, f))));
@@ -32,30 +37,23 @@ static class Program
         MainForm? running = null;
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
-            LogError("fatal", e.ExceptionObject as Exception);
+            ErrorReports.Record("fatal", e.ExceptionObject as Exception ?? new Exception(e.ExceptionObject?.ToString()), "fatal");
+            ErrorReports.CrashRecorded(); // já anotado: a próxima abertura não conta de novo como "fechou sem aviso"
             running?.SaveLyricsOnCrash(); // a última edição de letra ainda estava esperando para ser gravada
             Relaunch();
         };
         var form = new MainForm { StartupProject = project };
         running = form;
         form.Load += (_, _) => SingleInstance.Listen(form, form.OnOtherInstance);
+        form.Shown += (_, _) => form.StartDiagnostics();
         Application.Run(form);
+        ErrorReports.EndSession(); // fechou pelo X
     }
 
-    static string ErrorLog => Path.Combine(AppInfo.DataDir, "erros.log");
     static string RelaunchMark => Path.Combine(AppInfo.DataDir, "ultimo-reinicio.txt");
 
-    internal static void LogError(string where, Exception? ex)
-    {
-        try
-        {
-            Directory.CreateDirectory(AppInfo.DataDir);
-            // o arquivo não cresce sem fim: passando de 2 MB, guarda só a metade mais nova
-            if (File.Exists(ErrorLog) && new FileInfo(ErrorLog).Length > 2_000_000) { var t = File.ReadAllText(ErrorLog); File.WriteAllText(ErrorLog, t[(t.Length / 2)..]); }
-            File.AppendAllText(ErrorLog, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] ({where}) {ex}\n\n");
-        }
-        catch { }
-    }
+    /// <summary>Anota um erro (com o que estava sendo feito) em erros.log / erros.jsonl e, se a pessoa deixou, manda para o painel.</summary>
+    internal static void LogError(string where, Exception? ex) => ErrorReports.Record(where, ex);
 
     /// <summary>Reabre o programa (no máximo uma vez por minuto, para não ficar reabrindo sem parar).</summary>
     internal static bool Relaunch()

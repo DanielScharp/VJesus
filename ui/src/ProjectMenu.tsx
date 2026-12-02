@@ -4,6 +4,7 @@ import { comboLabel, keysOf, matches, subscribe } from './shortcuts'
 import { PerformanceDialog } from './PerformanceDialog'
 import { AppearanceDialog } from './AppearanceDialog'
 import { TrashDialog } from './TrashDialog'
+import { ErrorsDialog } from './ErrorsDialog'
 
 const ITEMS = [
   { label: 'Novo', action: 'projeto.novo', type: 'projectNew' },
@@ -18,6 +19,9 @@ export function ProjectMenu({ project, onShortcuts, update, mappingOpen, onMappi
   const [perf, setPerf] = useState(false)
   const [look, setLook] = useState(false)
   const [trash, setTrash] = useState(false)
+  const [errors, setErrors] = useState(false)
+  const [unseenErrors, setUnseenErrors] = useState(0)
+  useEffect(() => onMessage((m) => { if (m.type === 'errorsBadge') setUnseenErrors(m.unseen) }), [])
   const [undoLabel, setUndoLabel] = useState<string | null>(null)
   useEffect(() => onMessage((m) => { if (m.type === 'undoState') setUndoLabel(m.label) }), [])
   const [, force] = useState(0)
@@ -73,6 +77,7 @@ export function ProjectMenu({ project, onShortcuts, update, mappingOpen, onMappi
           <button onClick={() => { onCheck(); setOpen(false) }}><span>Checar antes do culto…</span><kbd /></button>
           <button onClick={() => { setPerf(true); setOpen(false) }}><span>Desempenho do vídeo…</span><kbd /></button>
           <button onClick={() => { setLook(true); setOpen(false) }}><span>Tamanho e contraste da tela…</span><kbd /></button>
+          <button onClick={() => { setErrors(true); setOpen(false) }}><span>Erros e travamentos…{unseenErrors > 0 && <span className="perf-tag errors-new">{unseenErrors} novo{unseenErrors === 1 ? '' : 's'}</span>}</span><kbd /></button>
           <button disabled={update?.status === 'checking' || update?.status === 'downloading'} onClick={() => send({ type: 'updateCheck' })}>
             <span>{update?.status === 'checking' ? 'Conferindo…' : 'Verificar atualizações'}</span><kbd />
           </button>
@@ -90,6 +95,7 @@ export function ProjectMenu({ project, onShortcuts, update, mappingOpen, onMappi
       {perf && <PerformanceDialog onClose={() => setPerf(false)} />}
       {look && <AppearanceDialog onClose={() => setLook(false)} />}
       {trash && <TrashDialog onClose={() => setTrash(false)} />}
+      {errors && <ErrorsDialog onClose={() => setErrors(false)} />}
     </div>
   )
 }

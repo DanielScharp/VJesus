@@ -37,6 +37,7 @@ sealed class StageWindow : Form
         core.WebMessageReceived += (_, ev) =>
         {
             if (ev.WebMessageAsJson.Contains("\"stageHello\"")) { _ready = true; _onReady(); }
+            else if (ev.WebMessageAsJson.Contains("\"uiError\"")) ErrorReports.RecordUiError(ev.WebMessageAsJson);
         };
         if (Environment.GetEnvironmentVariable("VJ_UI_DEV") == "1")
         {

@@ -13,6 +13,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
+    <!-- a pilha dos erros (Menu → Erros e travamentos e o painel) mostra o arquivo e a linha do código -->
+    <DebugType>embedded</DebugType>
     <UiDir>$(MSBuildProjectDirectory)\..\..\ui\</UiDir>
   </PropertyGroup>
 
