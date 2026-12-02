@@ -171,7 +171,8 @@ public class ErrorReportsTests : TempDirTest
             // o mesmo erro muitas vezes no dia: o painel recebe só alguns (economiza o plano grátis)
             for (int i = 0; i < 8; i++) ErrorReports.Record("vídeo", Thrown("b"));
             await ErrorReports.FlushAsync();
-            Assert.Equal(1 + ErrorReports.MaxSentPerFingerprintPerDay, posts.Count);
+            // ("a" e "b" saem do mesmo lugar do código: são o mesmo erro, e "a" já tinha ido)
+            Assert.Equal(ErrorReports.MaxSentPerFingerprintPerDay, posts.Count);
 
             // não quer mais: para de guardar e apaga o que esperava
             ErrorReports.SetRemote(false);
