@@ -1469,7 +1469,9 @@ header.topbar .stats .usage.high b { color: #ff6b6b; }
 .out-log { margin-top: 8px; max-height: 160px; overflow-y: auto; font-size: 12px; font-family: Consolas, monospace; }
 
 /* Conexões em abas (estilo nav-tabs): Entrada | Saída */
-.modal.conn-dialog { width: min(760px, 94vw); max-height: 90vh; }
+.modal.conn-dialog { width: min(760px, 94vw); max-height: 90vh; overflow: hidden; }
+/* só o conteúdo da aba rola: título, abas e Fechar ficam sempre visíveis (sem flex-shrink a barra de abas era espremida) */
+.conn-dialog > h3, .conn-dialog > .nav-tabs, .conn-dialog > .modal-actions { flex-shrink: 0; }
 .nav-tabs { display: flex; flex-wrap: nowrap; align-items: flex-end; gap: 0; border-bottom: 1px solid var(--line); margin-top: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .nav-group { display: flex; align-items: flex-end; flex: 0 0 auto; }
 .nav-group + .nav-group { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--line); }
@@ -1480,4 +1482,5 @@ header.topbar .stats .usage.high b { color: #ff6b6b; }
 }
 .nav-tabs .nav-tab:hover { color: var(--text); border-color: var(--line) var(--line) transparent; }
 .nav-tabs .nav-tab.active { color: var(--accent); background: var(--panel); border-color: var(--line) var(--line) var(--panel); font-weight: 600; }
-.conn-body { min-height: 260px; overflow: auto; padding-top: 4px; }
+.conn-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-top: 4px; }
+.conn-dialog { min-height: min(420px, 90vh); }
