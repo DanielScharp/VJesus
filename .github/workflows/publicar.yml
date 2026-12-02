@@ -1,13 +1,15 @@
-# Publica uma versão nova do VJesus: ao enviar uma tag "vX.Y.Z" para o GitHub, gera o pacote no Windows
-# (scripts/gerar-pacote.ps1: portátil .zip, instalador .msi e instalador .exe) e cria a release com eles.
-# O VJesus procura atualizações em releases/latest e baixa o VJesus-Instalador.exe, então a versão nova
-# aparece para todo mundo assim que esta release é publicada.
-# O texto da release vem de notas-versao/vX.Y.Z.md (se não existir, fica só o título).
+# Publica uma versão nova do VJesus. Para lançar a versão X.Y.Z: coloque as notas em notas-versao/vX.Y.Z.md
+# e mande para o main. Este workflow pega a maior versão dessa pasta e, se ela ainda não tem release,
+# gera o pacote no Windows (scripts/gerar-pacote.ps1: portátil .zip, instalador .msi e instalador .exe),
+# cria a tag e a release com eles. O VJesus procura atualizações em releases/latest e baixa o
+# VJesus-Instalador.exe, então a versão nova aparece no programa assim que a release é publicada.
 name: Publicar versão
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths: ['notas-versao/**', '.github/workflows/publicar.yml']
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -19,39 +21,61 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Qual versão publicar
+        id: versao
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ultima = Get-ChildItem notas-versao -Filter 'v*.md' |
+            ForEach-Object { [pscustomobject]@{ Tag = $_.BaseName; V = [version]$_.BaseName.TrimStart('v') } } |
+            Sort-Object V -Descending | Select-Object -First 1
+          if (-not $ultima) { throw 'Nenhuma nota de versão em notas-versao/' }
+          $tag = $ultima.Tag
+          $publicadas = @(gh release list --limit 200 --json tagName --jq '.[].tagName')
+          if ($LASTEXITCODE -ne 0) { throw 'Não consegui ler as releases' }
+          $existe = $publicadas -contains $tag
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "versao=$($ultima.V)" >> $env:GITHUB_OUTPUT
+          "publicar=$(if ($existe) { 'nao' } else { 'sim' })" >> $env:GITHUB_OUTPUT
+          if ($existe) { Write-Host "$tag já foi publicada; nada a fazer." } else { Write-Host "Publicando $tag" }
+
       - uses: actions/setup-dotnet@v4
+        if: steps.versao.outputs.publicar == 'sim'
         with:
           dotnet-version: '10.0.x'
 
       - uses: actions/setup-node@v4
+        if: steps.versao.outputs.publicar == 'sim'
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
       - name: Instalar a interface
+        if: steps.versao.outputs.publicar == 'sim'
         working-directory: ui
         run: npm ci
 
       - name: Testes antes de publicar
+        if: steps.versao.outputs.publicar == 'sim'
         run: dotnet test tests/VJApp.Tests/VJApp.Tests.csproj -c Release
 
       - name: Gerar o pacote
+        if: steps.versao.outputs.publicar == 'sim'
         shell: pwsh
         run: |
-          $versao = '${{ github.ref_name }}'.TrimStart('v')
-          ./scripts/gerar-pacote.ps1 -Versao $versao
+          ./scripts/gerar-pacote.ps1 -Versao '${{ steps.versao.outputs.versao }}'
 
       - name: Criar a release
+        if: steps.versao.outputs.publicar == 'sim'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = '${{ github.ref_name }}'
-          $versao = $tag.TrimStart('v')
-          $notas = "notas-versao/$tag.md"
-          if (-not (Test-Path $notas)) { Set-Content $notas "VJesus $versao" -Encoding utf8 }
-          gh release create $tag --title "VJesus $versao" --notes-file $notas --latest `
+          $tag = '${{ steps.versao.outputs.tag }}'
+          $versao = '${{ steps.versao.outputs.versao }}'
+          gh release create $tag --target '${{ github.sha }}' --title "VJesus $versao" --notes-file "notas-versao/$tag.md" --latest `
             artifacts/VJesus-Instalador.exe `
             artifacts/VJesus-Portatil.zip `
             "artifacts/VJesus-v$versao-instalador.msi"
