@@ -1467,3 +1467,11 @@ header.topbar .stats .usage.high b { color: #ff6b6b; }
 .out-panel h3 { margin: 10px 0 4px; font-size: 13px; }
 .out-panel .hr-fields label { grid-template-columns: 90px 0 minmax(0, 1fr); }
 .out-log { margin-top: 8px; max-height: 160px; overflow-y: auto; font-size: 12px; font-family: Consolas, monospace; }
+
+/* Conexões em abas: Entrada | Saída */
+.modal.conn-dialog { width: min(720px, 94vw); max-height: 90vh; }
+.conn-tabs { display: flex; flex-wrap: wrap; gap: 8px 18px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.conn-group { display: flex; flex-direction: column; gap: 4px; }
+.conn-group-title { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.conn-group .tabs { flex-wrap: wrap; }
+.conn-body { min-height: 260px; overflow: auto; }

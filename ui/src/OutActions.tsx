@@ -58,11 +58,11 @@ export function OutActionsEditor({ actions, onChange, what }: { actions: string[
   )
 }
 
-/** Conexões → grandMA2, OSC e MIDI de saída: para onde vão os comandos dos slides e clips. */
-export function OutPanel() {
+/** Conexões → Saída: para onde vão os comandos dos slides e clips. Aba "grandMA2" ou aba "OSC e MIDI". */
+export function OutPanel({ part }: { part: 'ma2' | 'oscmidi' }) {
   const [info, setInfo] = useState<OutInfo | null>(null)
   const [draft, setDraft] = useState<OutSettings | null>(null)
-  const [test, setTest] = useState('Go Executor 1.1')
+  const [test, setTest] = useState(part === 'ma2' ? 'Go Executor 1.1' : 'osc: /cue/go 1')
   useEffect(() => {
     const off = onMessage((m) => { if (m.type === 'outInfo') { setInfo(m); setDraft((d) => d ?? m.settings) } })
     send({ type: 'outGet' })
@@ -73,60 +73,75 @@ export function OutPanel() {
   const save = (s = draft) => send({ type: 'outSettings', settings: s })
   const st = info.ma2Status
   const ok = st === 'conectado'
+  const log = info.log.filter((l) => (part === 'ma2' ? /ma2|grandma/i.test(l.text) : !/ma2|grandma/i.test(l.text)))
 
   return (
     <section className="holyrics out-panel">
-      <h2>grandMA2, OSC e MIDI de saída</h2>
-      <p className="meta">Um slide de letra ou um clip do grid pode chamar um executor da grandMA2 (ou mandar OSC/MIDI) quando entra no ar. Os comandos ficam em cada slide (✎) e nas propriedades do clip, em "Ao entrar no ar".</p>
+      {part === 'ma2'
+        ? <h2>grandMA2 (saída por Telnet) <span className={`hr-status ${ok ? 'ok' : draft.ma2Host ? 'erro' : ''}`}>{st}</span></h2>
+        : <h2>OSC e MIDI de saída</h2>}
+      <p className="meta">Um slide de letra ou um clip do grid pode {part === 'ma2' ? 'chamar um executor da grandMA2' : 'mandar OSC ou MIDI'} quando entra no ar. Os comandos ficam em cada slide (✎) e nas propriedades do clip, em "Ao entrar no ar".</p>
       <label className="check">
         <input type="checkbox" checked={draft.paused} onChange={(e) => { const s = { ...draft, paused: e.target.checked }; setDraft(s); save(s) }} />
         Pausar todos os envios (ensaio sem mexer na luz)
       </label>
-      <h3>grandMA2 (Telnet) <span className={`hr-status ${ok ? 'ok' : draft.ma2Host ? 'erro' : ''}`}>{st}</span></h3>
-      <div className="hr-fields">
-        <label>IP da mesa <output /><input value={draft.ma2Host ?? ''} placeholder="ex.: 192.168.0.50 (vazio = desligado)" onChange={(e) => setDraft({ ...draft, ma2Host: e.target.value })} /></label>
-        <label>Porta <output /><input value={draft.ma2Port} inputMode="numeric" onChange={(e) => setDraft({ ...draft, ma2Port: Number(e.target.value.replace(/\D/g, '')) || 0 })} /></label>
-        <label>Usuário <output /><input value={draft.ma2User} onChange={(e) => setDraft({ ...draft, ma2User: e.target.value })} /></label>
-        <label>Senha <output /><input type="password" value={draft.ma2Password} onChange={(e) => setDraft({ ...draft, ma2Password: e.target.value })} /></label>
-      </div>
-      <h3>OSC</h3>
-      <div className="hr-fields">
-        <label>IP de destino <output /><input value={draft.oscHost ?? ''} placeholder="vazio = desligado" onChange={(e) => setDraft({ ...draft, oscHost: e.target.value })} /></label>
-        <label>Porta <output /><input value={draft.oscPort} inputMode="numeric" onChange={(e) => setDraft({ ...draft, oscPort: Number(e.target.value.replace(/\D/g, '')) || 0 })} /></label>
-      </div>
-      <h3>MIDI</h3>
-      <div className="hr-fields">
-        <label>Saída MIDI <output />
-          <select value={draft.midiDevice ?? ''} onChange={(e) => setDraft({ ...draft, midiDevice: e.target.value || null })}>
-            <option value="">desligado</option>
-            {[...new Set([...info.midiOutputs, ...(draft.midiDevice ? [draft.midiDevice] : [])])].map((d) => <option key={d} value={d}>{d}{info.midiOutputs.includes(d) ? '' : ' (não encontrado)'}</option>)}
-          </select>
-        </label>
-      </div>
+      {part === 'ma2' && (
+        <div className="hr-fields">
+          <label>IP da mesa <output /><input value={draft.ma2Host ?? ''} placeholder="ex.: 192.168.0.50 (vazio = desligado)" onChange={(e) => setDraft({ ...draft, ma2Host: e.target.value })} /></label>
+          <label>Porta <output /><input value={draft.ma2Port} inputMode="numeric" onChange={(e) => setDraft({ ...draft, ma2Port: Number(e.target.value.replace(/\D/g, '')) || 0 })} /></label>
+          <label>Usuário <output /><input value={draft.ma2User} onChange={(e) => setDraft({ ...draft, ma2User: e.target.value })} /></label>
+          <label>Senha <output /><input type="password" value={draft.ma2Password} onChange={(e) => setDraft({ ...draft, ma2Password: e.target.value })} /></label>
+        </div>
+      )}
+      {part === 'oscmidi' && <>
+        <h3>OSC</h3>
+        <div className="hr-fields">
+          <label>IP de destino <output /><input value={draft.oscHost ?? ''} placeholder="vazio = desligado" onChange={(e) => setDraft({ ...draft, oscHost: e.target.value })} /></label>
+          <label>Porta <output /><input value={draft.oscPort} inputMode="numeric" onChange={(e) => setDraft({ ...draft, oscPort: Number(e.target.value.replace(/\D/g, '')) || 0 })} /></label>
+        </div>
+        <h3>MIDI</h3>
+        <div className="hr-fields">
+          <label>Saída MIDI <output />
+            <select value={draft.midiDevice ?? ''} onChange={(e) => setDraft({ ...draft, midiDevice: e.target.value || null })}>
+              <option value="">desligado</option>
+              {[...new Set([...info.midiOutputs, ...(draft.midiDevice ? [draft.midiDevice] : [])])].map((d) => <option key={d} value={d}>{d}{info.midiOutputs.includes(d) ? '' : ' (não encontrado)'}</option>)}
+            </select>
+          </label>
+        </div>
+      </>}
       <div className="row">
-        <button className="small" disabled={!changed} onClick={() => save()}>Salvar e conectar</button>
-        <input className="name" value={test} onChange={(e) => setTest(e.target.value)} title="Comando da grandMA2 para testar" />
-        <button className="small" disabled={!test.trim()} onClick={() => send({ type: 'outTest', action: `ma2: ${test.trim()}` })}>Testar na MA2</button>
+        <button className="small" disabled={!changed} onClick={() => save()}>{part === 'ma2' ? 'Salvar e conectar' : 'Salvar'}</button>
+        <input className="name" value={test} onChange={(e) => setTest(e.target.value)} title={part === 'ma2' ? 'Comando da grandMA2 para testar' : 'Ex.: osc: /cue/go 1 ou midi: nota 60'} />
+        <button className="small" disabled={!test.trim()} onClick={() => send({ type: 'outTest', action: part === 'ma2' ? `ma2: ${test.trim()}` : test.trim() })}>{part === 'ma2' ? 'Testar na MA2' : 'Testar'}</button>
       </div>
-      {info.log.length > 0 && (
+      {log.length > 0 && (
         <div className="out-log">
-          {info.log.slice(-12).map((l, i) => <div key={i} className={l.error ? 'warn-text' : 'meta'}>{l.time} · {l.text}</div>)}
+          {log.slice(-12).map((l, i) => <div key={i} className={l.error ? 'warn-text' : 'meta'}>{l.time} · {l.text}</div>)}
           <button className="small" onClick={() => send({ type: 'outLogClear' })}>Limpar log</button>
         </div>
       )}
-      <details className="midi-help">
-        <summary>Como ligar na grandMA2</summary>
-        <ol>
-          <li>Na grandMA2 (mesa ou onPC), abra <b>Setup → Console → Global Settings</b> e ligue <b>Telnet</b> em <b>Login Enabled</b>.</li>
-          <li>Deixe a mesa e este computador na mesma rede. O IP da mesa aparece em <b>Setup → Network</b>. Se o onPC estiver neste mesmo computador, use 127.0.0.1.</li>
-          <li>Use um usuário da mesa com direito de playback (<b>Setup → Console → User</b>). O padrão é <b>administrator</b>, senha <b>admin</b>.</li>
-          <li>Coloque IP, usuário e senha aqui e clique em <b>Salvar e conectar</b>. Quando aparecer <b>conectado</b>, use <b>Testar na MA2</b>: o executor deve andar na mesa.</li>
-          <li>No slide da letra (✎ → Ao entrar no ar) ou nas propriedades do clip, use <b>+ Chamar executor</b> no primeiro slide/item e <b>+ Passar (Go)</b> nos que devem avançar a sequência.</li>
-        </ol>
-        <p><b>Comandos úteis:</b> <code>Goto Executor 1.1 Cue 3</code> (vai direto para a cue 3), <code>Go Executor 1.1</code> (próxima cue), <code>GoBack Executor 1.1</code>, <code>Off Executor 1.1</code>, <code>Macro 5</code>. Executor 1.1 = página 1, executor 1. Qualquer comando da linha de comando da MA2 funciona.</p>
-        <p><b>OSC:</b> <code>/endereco 1 0.5 "texto"</code> (inteiro, decimal, texto). <b>MIDI:</b> <code>nota 60</code>, <code>nota 60 100 canal 2</code>, <code>cc 7 127</code>, <code>programa 5</code>. Para MIDI no mesmo PC, crie uma porta no loopMIDI e escolha ela como saída (o VJesus não escuta a própria saída).</p>
-        <p>Se a mesa cair da rede, o VJesus tenta reconectar sozinho; um comando que espera mais de 3 segundos é descartado para a luz não andar fora de hora.</p>
-      </details>
+      {part === 'ma2' ? (
+        <details className="midi-help" open={!draft.ma2Host}>
+          <summary>Como ligar na grandMA2</summary>
+          <ol>
+            <li>Na grandMA2 (mesa ou onPC), abra <b>Setup → Console → Global Settings</b> e ligue <b>Telnet</b> em <b>Login Enabled</b>.</li>
+            <li>Deixe a mesa e este computador na mesma rede. O IP da mesa aparece em <b>Setup → Network</b>. Se o onPC estiver neste mesmo computador, use 127.0.0.1.</li>
+            <li>Use um usuário da mesa com direito de playback (<b>Setup → Console → User</b>). O padrão é <b>administrator</b>, senha <b>admin</b>.</li>
+            <li>Coloque IP, usuário e senha aqui e clique em <b>Salvar e conectar</b>. Quando aparecer <b>conectado</b>, use <b>Testar na MA2</b>: o executor deve andar na mesa.</li>
+            <li>No slide da letra (✎ → Ao entrar no ar) ou nas propriedades do clip, use <b>+ Chamar executor</b> no primeiro slide/item e <b>+ Passar (Go)</b> nos que devem avançar a sequência.</li>
+          </ol>
+          <p><b>Comandos úteis:</b> <code>Goto Executor 1.1 Cue 3</code> (vai direto para a cue 3), <code>Go Executor 1.1</code> (próxima cue), <code>GoBack Executor 1.1</code>, <code>Off Executor 1.1</code>, <code>Macro 5</code>. Executor 1.1 = página 1, executor 1. Qualquer comando da linha de comando da MA2 funciona.</p>
+          <p>Se a mesa cair da rede, o VJesus tenta reconectar sozinho; um comando que espera mais de 3 segundos é descartado para a luz não andar fora de hora.</p>
+        </details>
+      ) : (
+        <details className="midi-help" open={!draft.oscHost && !draft.midiDevice}>
+          <summary>Como escrever os comandos</summary>
+          <p><b>OSC:</b> <code>/endereco 1 0.5 "texto"</code> (inteiro, decimal, texto). Vai por UDP para o IP e a porta acima.</p>
+          <p><b>MIDI:</b> <code>nota 60</code>, <code>nota 60 100 canal 2</code>, <code>cc 7 127</code>, <code>programa 5</code>. A nota é solta logo depois, como um toque no botão.</p>
+          <p>Para MIDI no mesmo PC (ex.: grandMA2 onPC com MIDI Remote), crie uma porta no loopMIDI e escolha ela como saída. O VJesus não escuta a própria saída.</p>
+          <p>Para <b>receber</b> OSC ou MIDI (Stream Deck, controlador), use as abas de <b>Entrada</b>.</p>
+        </details>
+      )}
     </section>
   )
 }

@@ -8,65 +8,82 @@ type Props = {
   onLearn: (on: boolean) => void
 }
 
+/** Parte do controle de entrada mostrada em cada aba de Conexões. */
+export type ControlPart = 'remote' | 'osc' | 'midi'
+
 /**
- * Controle externo. Com "MIDI learn" ligado, clicar em qualquer controle marcado da tela
+ * Controle externo (entrada). Com "MIDI learn" ligado, clicar em qualquer controle marcado da tela
  * (clip, coluna, opacidade, slider de efeito, master) e depois mexer num knob/pad MIDI liga os dois.
  */
-export function ControlPanel({ info, learn, onLearn }: Props) {
+export function ControlPanel({ info, learn, onLearn, part }: Props & { part: ControlPart }) {
 
   if (!info) return null
   return (
     <section>
-      <h2>Controle externo</h2>
       {info.error && <div className="meta warn">{info.error}</div>}
-      <div className="control-grid">
-        <span>OSC</span>
-        <span>{info.oscPort ? <>UDP porta <strong>{info.oscPort}</strong> (Stream Deck, Companion: veja abaixo)</> : 'desligado'}</span>
-        <span>Celular</span>
-        <span>{info.remoteUrl ? <a href={info.remoteUrl} target="_blank" rel="noreferrer">{info.remoteUrl}</a> : 'desligado'}</span>
-        {info.remoteUrl && <>
-          <span>Outros PCs</span>
-          <span className="net-links">
-            <a href={info.remoteUrl + 'telao'} target="_blank" rel="noreferrer" title="Imagem do telão ao vivo (monitor da mesa de som, outro telão, captura no OBS)">Telão ao vivo</a>
-            <a href={info.remoteUrl + 'roteiro'} target="_blank" rel="noreferrer" title="Ordem do culto, o que está no ar e o próximo slide (som, transmissão, pastor)">Roteiro</a>
-            <a href={info.remoteUrl + 'letra?ajuda'} target="_blank" rel="noreferrer" title="Letra com fundo transparente para a fonte Navegador do OBS (o link abre as instruções)">Letra para o OBS</a>
-          </span>
-          <span />
-          <span className="meta">Abra no navegador de qualquer computador da mesma rede: {info.remoteUrl}telao · /roteiro · /letra</span>
-        </>}
-        <span>MIDI</span>
-        <span>{info.midiDevices.length ? info.midiDevices.join(', ') : 'nenhum dispositivo encontrado'}</span>
-      </div>
-      <div className="row">
-        <button className={learn ? 'active' : ''} onClick={() => { if (learn) send({ type: 'learnCancel' }); onLearn(!learn) }}>
-          {learn ? 'Concluir MIDI learn' : 'MIDI learn'}
-        </button>
-        <button className="small" disabled={!info.midiBindings.length} onClick={() => {
-          if (window.confirm('Apagar todos os mapeamentos MIDI?')) send({ type: 'midiClear' })
-        }}>Limpar MIDI ({info.midiBindings.length})</button>
-      </div>
-      <details className="midi-help">
-        <summary>Como usar o MIDI (controlador, pad, teclado)</summary>
-        <ol>
-          <li>Ligue o controlador no USB <b>antes</b> de abrir o VJesus. Ele aparece acima, em "MIDI".</li>
-          <li>Clique em <b>MIDI learn</b>. Esta janela fecha e aparece uma faixa azul embaixo da tela.</li>
-          <li>Clique no que quer controlar na tela; ele fica piscando.</li>
-          <li>Aperte ou mexa no botão, pad, tecla ou fader do controlador. Pronto: ficou ligado e aparece marcado na tela.</li>
-          <li>Repita para os outros controles e clique em <b>Concluir</b> na faixa azul.</li>
-        </ol>
-        <p><b>Dá para ligar:</b> clips da grade, número da coluna (dispara a coluna inteira), ✕ da layer (para a layer),
-          opacidade e volume das layers, brilho, velocidade e volume do master, test card, TAP e ressincronizar do BPM, e os ataques.</p>
-        <p><b>Dica:</b> pads e teclas servem para disparar (clips, colunas, ataques, TAP); faders e knobs para valores (opacidade, volume, brilho).
-          Para trocar um controle, faça o learn de novo nele. "Limpar MIDI" apaga todas as ligações. Elas ficam salvas neste computador.</p>
-      </details>
-      <CompanionHelp port={info.oscPort} host={info.oscHost ?? null} />
-      {learn && (
-        <p className="meta">
-          {info.learning
-            ? <>Mexa no controle MIDI para ligar a <code>{info.learning}</code>…</>
-            : 'Clique num clip, número de coluna, slider de opacidade, efeito ou master; depois mexa no controle MIDI.'}
-        </p>
-      )}
+      {part === 'remote' && <>
+        <h2>Celular e outros computadores</h2>
+        <div className="control-grid">
+          <span>Celular</span>
+          <span>{info.remoteUrl ? <a href={info.remoteUrl} target="_blank" rel="noreferrer">{info.remoteUrl}</a> : 'desligado'}</span>
+          {info.remoteUrl && <>
+            <span>Outros PCs</span>
+            <span className="net-links">
+              <a href={info.remoteUrl + 'telao'} target="_blank" rel="noreferrer" title="Imagem do telão ao vivo (monitor da mesa de som, outro telão, captura no OBS)">Telão ao vivo</a>
+              <a href={info.remoteUrl + 'roteiro'} target="_blank" rel="noreferrer" title="Ordem do culto, o que está no ar e o próximo slide (som, transmissão, pastor)">Roteiro</a>
+              <a href={info.remoteUrl + 'letra?ajuda'} target="_blank" rel="noreferrer" title="Letra com fundo transparente para a fonte Navegador do OBS (o link abre as instruções)">Letra para o OBS</a>
+            </span>
+            <span />
+            <span className="meta">Abra no navegador de qualquer computador da mesma rede: {info.remoteUrl}telao · /roteiro · /letra</span>
+          </>}
+        </div>
+        <p className="meta">No celular, abra o endereço acima no navegador (mesma rede Wi-Fi) para passar slides e disparar clips.</p>
+      </>}
+      {part === 'osc' && <>
+        <h2>OSC de entrada (Stream Deck, Companion, TouchOSC)</h2>
+        <div className="control-grid">
+          <span>OSC</span>
+          <span>{info.oscPort ? <>UDP porta <strong>{info.oscPort}</strong>, para outros programas controlarem o VJesus</> : 'desligado'}</span>
+        </div>
+        <CompanionHelp port={info.oscPort} host={info.oscHost ?? null} />
+      </>}
+      {part === 'midi' && <>
+        <h2>MIDI de entrada (controlador, pad, teclado)</h2>
+        <div className="control-grid">
+          <span>MIDI</span>
+          <span>{info.midiDevices.length ? info.midiDevices.join(', ') : 'nenhum dispositivo encontrado'}</span>
+        </div>
+        <div className="row">
+          <button className={learn ? 'active' : ''} onClick={() => { if (learn) send({ type: 'learnCancel' }); onLearn(!learn) }}>
+            {learn ? 'Concluir MIDI learn' : 'MIDI learn'}
+          </button>
+          <button className="small" disabled={!info.midiBindings.length} onClick={() => {
+            if (window.confirm('Apagar todos os mapeamentos MIDI?')) send({ type: 'midiClear' })
+          }}>Limpar MIDI ({info.midiBindings.length})</button>
+        </div>
+        <details className="midi-help" open>
+          <summary>Como usar o MIDI (controlador, pad, teclado)</summary>
+          <ol>
+            <li>Ligue o controlador no USB <b>antes</b> de abrir o VJesus. Ele aparece acima, em "MIDI".</li>
+            <li>Clique em <b>MIDI learn</b>. Esta janela fecha e aparece uma faixa azul embaixo da tela.</li>
+            <li>Clique no que quer controlar na tela; ele fica piscando.</li>
+            <li>Aperte ou mexa no botão, pad, tecla ou fader do controlador. Pronto: ficou ligado e aparece marcado na tela.</li>
+            <li>Repita para os outros controles e clique em <b>Concluir</b> na faixa azul.</li>
+          </ol>
+          <p><b>Dá para ligar:</b> clips da grade, número da coluna (dispara a coluna inteira), ✕ da layer (para a layer),
+            opacidade e volume das layers, brilho, velocidade e volume do master, test card, TAP e ressincronizar do BPM, e os ataques.</p>
+          <p><b>Dica:</b> pads e teclas servem para disparar (clips, colunas, ataques, TAP); faders e knobs para valores (opacidade, volume, brilho).
+            Para trocar um controle, faça o learn de novo nele. "Limpar MIDI" apaga todas as ligações. Elas ficam salvas neste computador.</p>
+          <p>Para <b>mandar</b> MIDI para uma mesa de luz, use a aba <b>Saída: OSC e MIDI</b>.</p>
+        </details>
+        {learn && (
+          <p className="meta">
+            {info.learning
+              ? <>Mexa no controle MIDI para ligar a <code>{info.learning}</code>…</>
+              : 'Clique num clip, número de coluna, slider de opacidade, efeito ou master; depois mexa no controle MIDI.'}
+          </p>
+        )}
+      </>}
     </section>
   )
 }
