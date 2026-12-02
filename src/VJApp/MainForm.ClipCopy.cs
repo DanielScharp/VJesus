@@ -72,7 +72,7 @@ sealed partial class MainForm
             });
         }
         // colou por cima do clip que está no ar: entra o novo (como ao trocar o clip pelo menu)
-        if (_comp.ActiveHere(_comp.Layers[layer]) == column) Trigger(layer, column);
+        if (_comp.ActiveHere(_comp.Layers[layer]) == column) Retrigger(layer, column);
         CompositionChanged();
     }
 }

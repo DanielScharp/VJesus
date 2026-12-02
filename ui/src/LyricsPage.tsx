@@ -1,7 +1,8 @@
 import { ColorInput } from './ColorInput'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { send, type Composition, type LyricScene, type LyricStyle, type LyricsState, type Song } from './bridge'
-import { maxLinesPerSlide, mergeSlideWithNext, normalize, rechunkLyrics, replaceSlide, splitSlideAt, SLIDE_TRANSITIONS, splitSlides, stripTags, WORD_ANIMS, type Slide } from './lyrics'
+import { backgroundChoices, maxLinesPerSlide, mergeSlideWithNext, normalize, rechunkLyrics, replaceSlide, splitSlideAt, SLIDE_TRANSITIONS, splitSlides, stripTags, WORD_ANIMS, type Slide } from './lyrics'
+import { OutActionsEditor } from './OutActions'
 import { RichText } from './RichText'
 import { matches } from './shortcuts'
 import { FontsBox } from './FontsBox'
@@ -70,6 +71,7 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
   const slides = useMemo(() => (song ? splitSlides(song.text) : []), [song])
   const liveHere = song != null && state.songId === song.id
   const songScene = scenes.find((s) => s.id === song?.sceneId)
+  const bgChoices = useMemo(() => backgroundChoices(comp), [comp])
   const lyricsInGrid = comp?.layers.some((l) => l.clips.some((c) => c?.kind === 'lyrics')) ?? false
   const armedSlide = armed !== null && armed < slides.length ? armed : null
   useEffect(() => setArmed(null), [selectedId])
@@ -161,7 +163,7 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
           }} />
         ) : song && editingSlide !== null && slides[editingSlide] ? (
           <SlideEditor index={editingSlide} slide={slides[editingSlide]} scenes={scenes} fonts={fonts}
-            songSceneName={songScene?.name ?? 'Padrão'}
+            songSceneName={songScene?.name ?? 'Padrão'} songBackground={song.background ?? null} backgrounds={bgChoices}
             onCancel={() => setEditingSlide(null)}
             onSave={(sl, project) => {
               saveSong({ ...song, text: replaceSlide(song.text, editingSlide, sl) })
@@ -186,6 +188,12 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
                 {scenes.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
               <span className="meta">vale para todos os slides; cada slide pode ter a sua (✎)</span>
+            </div>
+            <div className="song-scene">
+              Fundo da música:
+              <BackgroundSelect value={song.background ?? null} choices={bgChoices} emptyLabel="O que estiver no grid"
+                onChange={(background) => saveSong({ ...song, background })} />
+              <span className="meta">o clip do grid entra quando a música vai ao ar; cada slide pode ter o seu (✎)</span>
             </div>
             <div className={`song-kinetic ${song.kinetic?.enabled ? 'on' : ''}`}>
               <span>✨ Animação de letra:</span>
@@ -235,6 +243,8 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
                       {i + 1}{sl.label && ` · ${sl.label}`}
                       {sl.scene && <em className="badge">{sl.scene}</em>}
                       {custom && <em className="badge">ajustado</em>}
+                      {sl.background && <em className="badge" title={`Fundo: ${sl.background}`}>🖼 {sl.background}</em>}
+                      {sl.actions.length > 0 && <em className="badge" title={sl.actions.join('\n')}>💡 {sl.actions.length}</em>}
                       <button className="small edit" title="Dividir este slide ao meio"
                         disabled={sl.text.split('\n').filter((l) => l.trim()).length < 2}
                         onClick={(e) => { e.stopPropagation(); setUndo({ id: song.id, text: song.text }); saveSong({ ...song, text: splitSlideAt(song.text, i) }) }}>✂</button>
@@ -427,12 +437,33 @@ function SongEditor({ song, onSave, onCancel }: { song: Song; onSave: (s: Song) 
 const SIZES = [['70%', 'Menor'], ['85%', 'Pouco menor'], ['115%', 'Pouco maior'], ['130%', 'Maior'], ['160%', 'Bem maior']]
 
 /** Editor de um slide só: texto com barra de formatação, cena do slide e ajustes que valem só aqui. */
-function SlideEditor({ index, slide, scenes, fonts, songSceneName, onSave, onCancel }: {
+/** Escolha do fundo (um clip do grid pelo nome). Nome que sumiu do grid continua aparecendo, marcado. */
+function BackgroundSelect({ value, choices, emptyLabel, onChange }: {
+  value: string | null; choices: ReturnType<typeof backgroundChoices>; emptyLabel: string; onChange: (v: string | null) => void
+}) {
+  const missing = value && !choices.some((c) => normalize(c.name) === normalize(value))
+  const dup = choices.find((c) => value && normalize(c.name) === normalize(value) && c.count > 1)
+  return (
+    <>
+      <select value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
+        <option value="">{emptyLabel}</option>
+        {choices.map((c) => <option key={c.name} value={c.name}>{c.name} ({c.where}){c.count > 1 ? ` · ${c.count} com esse nome` : ''}</option>)}
+        {missing && <option value={value!}>{value} (não está no grid)</option>}
+      </select>
+      {missing && <span className="warn-text">não há clip "{value}" no grid</span>}
+      {dup && <span className="warn-text">há {dup.count} clips com esse nome: entra o primeiro (renomeie para escolher)</span>}
+    </>
+  )
+}
+
+function SlideEditor({ index, slide, scenes, fonts, songSceneName, songBackground, backgrounds, onSave, onCancel }: {
   index: number
   slide: Slide
   scenes: LyricScene[]
   fonts: string[]
   songSceneName: string
+  songBackground: string | null
+  backgrounds: ReturnType<typeof backgroundChoices>
   onSave: (s: Slide, project: boolean) => void
   onCancel: () => void
 }) {
@@ -514,6 +545,12 @@ function SlideEditor({ index, slide, scenes, fonts, songSceneName, onSave, onCan
             {scenes.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
           </select>
         </label>
+        <label>Fundo deste slide <output />
+          <span className="row inline">
+            <BackgroundSelect value={draft.background} choices={backgrounds} emptyLabel={`Igual à música (${songBackground ?? 'o do grid'})`}
+              onChange={(background) => setDraft({ ...draft, background })} />
+          </span>
+        </label>
         <h3>Ajustes só deste slide (vazio = igual à cena)</h3>
         <label>Transição <output />
           <select value={o.transicao ?? ''} onChange={(e) => setOverride('transicao', e.target.value)}>
@@ -556,6 +593,8 @@ function SlideEditor({ index, slide, scenes, fonts, songSceneName, onSave, onCan
             <option value="nao">Sem caixa</option>
           </select>
         </label>
+        <h3>Ao entrar no ar (luz e outros sistemas)</h3>
+        <OutActionsEditor what="slide" actions={draft.actions} onChange={(actions) => setDraft({ ...draft, actions })} />
       </div>
 
       <div className="row">

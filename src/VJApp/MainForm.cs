@@ -221,6 +221,7 @@ sealed partial class MainForm : Form
             case var overlayType when overlayType?.StartsWith("overlay") == true: OnOverlayMessage(overlayType, msg); break;
             case var carouselType when carouselType?.StartsWith("carousel") == true: OnCarouselMessage(carouselType, msg); break;
             case "ledTest": OnLedTestMessage(msg); break;
+            case "outGet" or "outSettings" or "outTest" or "outLogClear": OnOutMessage((string)msg["type"]!, msg); break;
             case var hrType when hrType?.StartsWith("holyrics") == true: OnHolyricsMessage(hrType, msg); break;
             case var kinType when kinType?.StartsWith("kinetic") == true: OnKineticMessage(kinType, msg); break;
             case var checkType when checkType?.StartsWith("check") == true: OnCheckMessage(checkType, msg); break;
@@ -374,7 +375,7 @@ sealed partial class MainForm : Form
                 if (cl?.Kind != ClipKind.Camera) break;
                 cl.CaptureSize = string.IsNullOrEmpty((string?)msg["size"]) ? null : (string?)msg["size"];
                 cl.CaptureFps = (int?)msg["fps"] is > 0 and var f ? f : null;
-                if (_comp.ActiveHere(_comp.Layers[L()]) == C()) Trigger(L(), C());
+                if (_comp.ActiveHere(_comp.Layers[L()]) == C()) Retrigger(L(), C());
                 CompositionChanged();
                 break;
             }
@@ -398,7 +399,7 @@ sealed partial class MainForm : Form
                 if (!url.Contains("://")) url = "https://" + url;
                 string name = (string?)msg["name"] is { Length: > 0 } n ? n : Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host.Replace("www.", "") : "Página";
                 _comp.Layers[L()].Clips[C()] = new Clip { Kind = ClipKind.Web, Path = url, Name = name };
-                if (_comp.ActiveHere(_comp.Layers[L()]) == C()) Trigger(L(), C());
+                if (_comp.ActiveHere(_comp.Layers[L()]) == C()) Retrigger(L(), C());
                 CompositionChanged();
                 break;
             }
@@ -408,7 +409,7 @@ sealed partial class MainForm : Form
                 var screens = Screen.AllScreens;
                 string name = display < screens.Length ? $"Tela {display + 1}{(screens[display].Primary ? " (principal)" : "")}" : $"Tela {display + 1}";
                 _comp.Layers[L()].Clips[C()] = new Clip { Kind = ClipKind.Screen, Path = display.ToString(), Name = name };
-                if (_comp.ActiveHere(_comp.Layers[L()]) == C()) Trigger(L(), C());
+                if (_comp.ActiveHere(_comp.Layers[L()]) == C()) Retrigger(L(), C());
                 CompositionChanged();
                 break;
             }
@@ -556,6 +557,7 @@ sealed partial class MainForm : Form
     {
         clip ??= _comp.Layers[layer].Clips[column];
         if (clip == null) return;
+        FireActions(clip.Props?.Actions, $"Clip {clip.Name}");
         deckId ??= _comp.Current.Id;
         _endFired.Remove(layer);
         _webPages.Remove(layer);

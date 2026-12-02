@@ -1456,3 +1456,31 @@ header.topbar .stats .usage.high b { color: #ff6b6b; }
 .media-grid > .media-folder-card { align-self: stretch; }
 /* "mostrar na pasta" fica ao lado do "ver" também na biblioteca estreita */
 .media-lib.compact .media-meta .reveal-btn { display: inline-block; }
+
+/* comandos para grandMA2 / OSC / MIDI (slides e clips) */
+.out-actions { display: flex; flex-direction: column; gap: 6px; }
+.out-actions .out-action-row { flex-wrap: nowrap; gap: 6px; align-items: center; }
+.out-actions .out-action-row input.name { flex: 1; min-width: 0; margin: 0; }
+.out-actions label.mini { display: inline-flex; gap: 4px; align-items: center; grid-template-columns: none; font-size: 12px; }
+.out-actions label.mini input.name { margin: 0; }
+.out-presets { flex-wrap: wrap; gap: 6px; align-items: center; }
+.out-panel h3 { margin: 10px 0 4px; font-size: 13px; }
+.out-panel .hr-fields label { grid-template-columns: 90px 0 minmax(0, 1fr); }
+.out-log { margin-top: 8px; max-height: 160px; overflow-y: auto; font-size: 12px; font-family: Consolas, monospace; }
+
+/* Conexões em abas (estilo nav-tabs): Entrada | Saída */
+.modal.conn-dialog { width: min(760px, 94vw); max-height: 90vh; overflow: hidden; }
+/* só o conteúdo da aba rola: título, abas e Fechar ficam sempre visíveis (sem flex-shrink a barra de abas era espremida) */
+.conn-dialog > h3, .conn-dialog > .nav-tabs, .conn-dialog > .modal-actions { flex-shrink: 0; }
+.nav-tabs { display: flex; flex-wrap: nowrap; align-items: flex-end; gap: 0; border-bottom: 1px solid var(--line); margin-top: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.nav-group { display: flex; align-items: flex-end; flex: 0 0 auto; }
+.nav-group + .nav-group { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--line); }
+.nav-group-title { align-self: center; padding-bottom: 2px; white-space: nowrap; margin-right: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.nav-tabs .nav-tab {
+  margin-bottom: -1px; padding: 7px 10px; white-space: nowrap; border: 1px solid transparent; border-radius: 6px 6px 0 0;
+  background: transparent; color: var(--muted); font-size: 13px; cursor: pointer;
+}
+.nav-tabs .nav-tab:hover { color: var(--text); border-color: var(--line) var(--line) transparent; }
+.nav-tabs .nav-tab.active { color: var(--accent); background: var(--panel); border-color: var(--line) var(--line) var(--panel); font-weight: 600; }
+.conn-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-top: 4px; }
+.conn-dialog { min-height: min(420px, 90vh); }

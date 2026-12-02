@@ -74,6 +74,8 @@ sealed partial class MainForm
     async void StartControl()
     {
         StartStreaming();
+        try { StartOut(); }
+        catch (Exception ex) { Program.LogError("saídas", ex); }
         var problems = new List<string>();
         try { _osc = new OscServer(OscPort, (a, v) => BeginInvoke(() => { NoteOsc(a, v); ApplyControl(a, v); })); }
         catch (Exception ex) { problems.Add($"OSC na porta {OscPort}: {ex.Message}"); }
@@ -93,6 +95,7 @@ sealed partial class MainForm
         }
         catch (Exception ex) { problems.Add($"Controle remoto na porta {RemotePort}: {ex.Message}"); }
 
+        if (_midi != null) _midi.IgnoreDevice = _outSettings.MidiDevice;
         _remoteState = RemoteState();
         _controlError = problems.Count > 0 ? string.Join(" · ", problems) : null;
         SendControlInfo();
@@ -102,6 +105,7 @@ sealed partial class MainForm
     {
         _osc?.Dispose();
         _midi?.Dispose();
+        StopOut();
         if (_remote != null) _ = _remote.DisposeAsync().AsTask();
     }
 

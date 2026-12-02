@@ -30,6 +30,11 @@ sealed class MidiInput : IDisposable
     /// <summary>Endereço esperando o próximo controle MIDI (null = learn desligado).</summary>
     public string? Learning { get; private set; }
     public event Action? Changed;
+    /// <summary>
+    /// Entrada que o app ignora: a mesma porta usada como saída MIDI (ex.: loopMIDI). Sem isso, o VJesus
+    /// receberia de volta as notas que ele mesmo manda para a mesa de luz.
+    /// </summary>
+    public string? IgnoreDevice { get; set; }
 
     public IReadOnlyList<string> DeviceNames => _devices.Select(d => d.Name).ToList();
     public IReadOnlyList<MidiBinding> Bindings { get { lock (_lock) return [.. _bindings]; } }
@@ -72,6 +77,7 @@ sealed class MidiInput : IDisposable
 
     void OnEvent(string device, MidiEvent ev)
     {
+        if (IgnoreDevice != null && string.Equals(device, IgnoreDevice, StringComparison.OrdinalIgnoreCase)) return;
         (string kind, int channel, int number, float value)? msg = ev switch
         {
             ControlChangeEvent cc => ("cc", cc.Channel, cc.ControlNumber, cc.ControlValue / 127f),

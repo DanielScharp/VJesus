@@ -1,4 +1,3 @@
-import { HolyricsPanel } from './HolyricsPanel'
 import { MediaLibrary } from './MediaLibrary'
 import { Splitter } from './Splitter'
 import { PreflightDialog } from './PreflightDialog'
@@ -25,7 +24,8 @@ import { StagePage } from './StagePage'
 import { MonitorsBar } from './MonitorsBar'
 import { AttacksBar } from './AttacksBar'
 import { MappingEditor } from './MappingEditor'
-import { ControlPanel, MidiLearnLayer, StreamingPanel } from './ControlPanel'
+import { MidiLearnLayer } from './ControlPanel'
+import { ConnectionsDialog } from './ConnectionsDialog'
 import { createPortal } from 'react-dom'
 import { getPreview, PreviewImg, useStats, useTempo } from './live'
 import './App.css'
@@ -250,13 +250,7 @@ function App() {
       <MidiLearnLayer info={control} learn={learn} onLearn={startLearn} />
       {connOpen && createPortal(
         <div className="modal-back" onMouseDown={() => setConnOpen(false)}>
-          <div className="modal conn-dialog" onMouseDown={(e) => e.stopPropagation()}>
-            <h3>Conexões: celular, MIDI, OSC, Holyrics, Spout e NDI</h3>
-            <ControlPanel info={control} learn={learn} onLearn={startLearn} />
-            <HolyricsPanel />
-            {streaming && <StreamingPanel info={streaming} />}
-            <div className="modal-actions"><button onClick={() => setConnOpen(false)}>Fechar</button></div>
-          </div>
+          <ConnectionsDialog control={control} streaming={streaming} learn={learn} onLearn={startLearn} onClose={() => setConnOpen(false)} />
         </div>,
         document.body,
       )}

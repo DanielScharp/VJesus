@@ -75,7 +75,7 @@ sealed partial class MainForm
                 // trocando uma animação já existente: mantém os ajustes do clip (fim, efeitos, tamanho...)
                 if (old?.Path != null && IsKineticFile(old.Path)) clip.Props = old.Props;
                 _comp.Layers[w.Layer].Clips[w.Column] = clip;
-                if (_comp.ActiveHere(_comp.Layers[w.Layer]) == w.Column) Trigger(w.Layer, w.Column);
+                if (_comp.ActiveHere(_comp.Layers[w.Layer]) == w.Column) Retrigger(w.Layer, w.Column);
                 CompositionChanged();
                 Send(new { type = "kineticSaved", path = w.Path, placed = true });
                 break;

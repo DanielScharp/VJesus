@@ -99,6 +99,8 @@ sealed class ClipProps
     public float AnchorX { get; set; }
     public float AnchorY { get; set; }
     public List<EffectInstance> Effects { get; set; } = [];
+    /// <summary>Comandos para outros sistemas quando o clip entra no ar ("ma2: Go Executor 1.1"; veja <see cref="OutActions"/>).</summary>
+    public List<string>? Actions { get; set; }
 }
 
 /// <summary>Próxima exibição programada: outro clip (de qualquer aba e layer), a próxima coluna ou limpar a layer.</summary>

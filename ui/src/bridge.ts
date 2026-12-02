@@ -8,7 +8,9 @@ export type PresentationState = { layer: number; layerName: string; name: string
 export type LiveSources = { cameras: string[]; spout: string[]; ndi?: string[]; ndiAvailable?: boolean }
 export type GeneratorSettings = { type: string; speed: number; intensity: number; scale: number; detail: number; angle: number; colors: string[] }
 export type ClipProps = { speed: number; fit: 'encaixar' | 'preencher' | 'esticar'; zoom: number; offsetX: number; offsetY: number; volume: number; end: 'repetir' | 'parar' | 'seguir'; next?: ClipNext | null; inPoint?: number; outPoint?: number; rotation?: number; width?: number; height?: number; radius?: number[]; effects: EffectInstance[]
-  opacity?: number; blendMode?: BlendMode | null; rotationX?: number; rotationY?: number; anchorX?: number; anchorY?: number }
+  opacity?: number; blendMode?: BlendMode | null; rotationX?: number; rotationY?: number; anchorX?: number; anchorY?: number
+  /** comandos para outros sistemas quando o clip entra no ar: "ma2: Go Executor 1.1", "osc: /cue 1", "midi: nota 60" */
+  actions?: string[] | null }
 /** O que entra quando o vídeo acaba: outro clip (aba, layer, coluna), a próxima coluna ou limpar a layer. */
 export type ClipNext = { action: 'clip' | 'proxima' | 'limpar'; deckId?: string | null; layer: number; column: number }
 /** Posição, tamanho, giro e cantos (px: ↖ ↗ ↘ ↙) da layer inteira. */
@@ -89,9 +91,18 @@ export type ControlInfo = {
   error: string | null
 }
 
+/** Saídas para outros sistemas (grandMA2 por Telnet, OSC e MIDI). */
+export type OutSettings = {
+  ma2Host: string | null; ma2Port: number; ma2User: string; ma2Password: string
+  oscHost: string | null; oscPort: number; midiDevice: string | null; paused: boolean
+}
+export type OutInfo = { settings: OutSettings; ma2Status: string; midiOutputs: string[]; log: { time: string; text: string; error: boolean }[] }
+
 export type StreamingInfo = { spout: string | null; ndi: string | null; ndiAvailable: boolean }
 
-export type Song = { id: string; title: string; artist: string; text: string; sceneId?: string | null; updatedAt?: string; kinetic?: SongKinetic | null }
+export type Song = { id: string; title: string; artist: string; text: string; sceneId?: string | null; updatedAt?: string; kinetic?: SongKinetic | null
+  /** fundo da música inteira: nome de um clip do grid (null = o que estiver no grid) */
+  background?: string | null }
 export type LyricScene = { id: string; name: string; style: LyricStyle }
 export type LyricStyle = {
   fontFamily: string; fontSize: number; bold: boolean; italic: boolean; uppercase: boolean; align: 'left' | 'center' | 'right'
@@ -258,6 +269,7 @@ export type EngineMessage =
   | ({ type: 'performance' } & PerformanceState)
   | ({ type: 'panic' } & PanicState)
   | ({ type: 'holyrics' } & HolyricsState)
+  | ({ type: 'outInfo' } & OutInfo)
   | ({ type: 'check' } & CheckState)
   | { type: 'library'; scanning: boolean; folders: string[]; items: LibraryItem[] | null; collections?: LibraryFolder[]; placement?: Record<string, string> }
   | { type: 'libraryOpenFolder'; id: string }
@@ -375,6 +387,9 @@ export type UiMessage =
   | { type: 'panicBrowse' }
   | { type: 'panicBrowseVideo' }
   | { type: 'holyricsGet' }
+  | { type: 'outGet' | 'outLogClear' }
+  | { type: 'outSettings'; settings: OutSettings }
+  | { type: 'outTest'; action: string }
   | { type: 'setWeb'; layer: number; column: number; url: string; name?: string }
   | { type: 'setScreen'; layer: number; column: number; display: number }
   | { type: 'webShow'; layer: number; column: number }

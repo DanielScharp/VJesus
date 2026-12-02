@@ -272,30 +272,35 @@ sealed partial class MainForm
         catch { return; }
         if (state == null || DateTime.Now - state.Saved > TimeSpan.FromHours(12)) return; // coisa velha: não recoloca
         int restored = 0;
-        BeginTriggerGroup();
-        foreach (var item in state.Layers)
-        {
-            if (item.Layer >= _comp.Layers.Count) continue;
-            var deck = _comp.Decks.FirstOrDefault(d => d.Id == item.DeckId) ?? _comp.Current;
-            if (deck == _comp.Current) _comp.StoreDeck();
-            var clip = item.Layer < deck.Clips.Count && item.Column >= 0 && item.Column < deck.Clips[item.Layer].Length
-                ? deck.Clips[item.Layer][item.Column] : null;
-            if (clip == null || clip.Path != item.Path) continue; // a grade mudou: não arrisca colocar outra coisa
-            Trigger(item.Layer, item.Column, clip, deck.Id);
-            if (clip.Kind == ClipKind.Presentation && item.Slide > 0) ShowPresentationSlide(item.Layer, clip, item.Slide);
-            if (item.Position > 1 && _players[item.Layer] is { } p) p.Seek(item.Position);
-            restored++;
-        }
-        EndTriggerGroup();
-        // a letra, o versículo ou o texto que estava no ar
+        _actionsMuted++; // recolocar o telão não manda de novo os comandos de luz (a mesa continua onde estava)
         try
         {
-            if (state.SongId != null && state.Slide >= 0) ShowSlide(state.SongId, state.Slide);
-            else if (state.Bible != null) _ = ShowBibleAsync(state.Bible);
-            else if (state.Text != null) { _liveSongId = null; _liveBible = null; _liveSlide = -1; _liveText = state.Text; _blank = false; UpdateLyricsOutput(); }
-            if (state.Blank && (state.SongId != null || state.Bible != null || state.Text != null)) { _blank = true; UpdateLyricsOutput(); }
+            BeginTriggerGroup();
+            foreach (var item in state.Layers)
+            {
+                if (item.Layer >= _comp.Layers.Count) continue;
+                var deck = _comp.Decks.FirstOrDefault(d => d.Id == item.DeckId) ?? _comp.Current;
+                if (deck == _comp.Current) _comp.StoreDeck();
+                var clip = item.Layer < deck.Clips.Count && item.Column >= 0 && item.Column < deck.Clips[item.Layer].Length
+                    ? deck.Clips[item.Layer][item.Column] : null;
+                if (clip == null || clip.Path != item.Path) continue; // a grade mudou: não arrisca colocar outra coisa
+                Trigger(item.Layer, item.Column, clip, deck.Id);
+                if (clip.Kind == ClipKind.Presentation && item.Slide > 0) ShowPresentationSlide(item.Layer, clip, item.Slide);
+                if (item.Position > 1 && _players[item.Layer] is { } p) p.Seek(item.Position);
+                restored++;
+            }
+            EndTriggerGroup();
+            // a letra, o versículo ou o texto que estava no ar
+            try
+            {
+                if (state.SongId != null && state.Slide >= 0) ShowSlide(state.SongId, state.Slide);
+                else if (state.Bible != null) _ = ShowBibleAsync(state.Bible);
+                else if (state.Text != null) { _liveSongId = null; _liveBible = null; _liveSlide = -1; _liveText = state.Text; _blank = false; UpdateLyricsOutput(); }
+                if (state.Blank && (state.SongId != null || state.Bible != null || state.Text != null)) { _blank = true; UpdateLyricsOutput(); }
+            }
+            catch (Exception ex) { Program.LogError("recuperar letra", ex); }
         }
-        catch (Exception ex) { Program.LogError("recuperar letra", ex); }
+        finally { _actionsMuted--; }
         if (state.Panic) SetPanic(true);
         SendComposition(withThumbs: false);
         if (restored > 0 || state.Panic)
