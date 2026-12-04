@@ -194,6 +194,7 @@ sealed partial class MainForm
         _lyricsFeed.Show(_blank ? null : _liveText, LiveStyle());
         UpdateKinetic();
         SendLyricsState();
+        VoiceSyncLive();
         if (!_blank && _liveText != null) EnsureLyricsClip(quiet);
     }
 

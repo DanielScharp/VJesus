@@ -220,6 +220,7 @@ sealed partial class MainForm : Form
             case var fontType when fontType?.StartsWith("fonts") == true: OnFontMessage(fontType, msg); break;
             case var overlayType when overlayType?.StartsWith("overlay") == true: OnOverlayMessage(overlayType, msg); break;
             case var carouselType when carouselType?.StartsWith("carousel") == true: OnCarouselMessage(carouselType, msg); break;
+            case var voiceType when voiceType?.StartsWith("voice") == true: OnVoiceMessage(voiceType, msg); break;
             case "ledTest": OnLedTestMessage(msg); break;
             case "outGet" or "outSettings" or "outTest" or "outLogClear": OnOutMessage((string)msg["type"]!, msg); break;
             case var hrType when hrType?.StartsWith("holyrics") == true: OnHolyricsMessage(hrType, msg); break;

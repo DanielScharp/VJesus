@@ -10,6 +10,7 @@ import { OnlineLyrics } from './OnlineLyrics'
 import { SlidePreview } from './SlidePreview'
 import { KineticEditor } from './KineticEditor'
 import { Splitter } from './Splitter'
+import { VoiceFollow } from './VoiceFollow'
 
 type Props = {
   songs: Song[]
@@ -292,6 +293,7 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
         <button className="clear-lyrics" disabled={!state.text} title="Fim da música: tira a letra do telão e da tela de retorno (Shift+Esc ou Delete)"
           onClick={() => send({ type: 'lyricsClear' })}>Encerrar letra (telão e retorno)</button>
         <p className="meta">Esc: encerra a letra ou a Bíblia (telão e retorno), em qualquer aba. B: tela em branco só no telão (os músicos continuam vendo).</p>
+        <VoiceFollow />
 
         {!lyricsInGrid && (
           <div className="grid-hint">
