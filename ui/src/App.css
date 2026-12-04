@@ -1484,3 +1484,14 @@ header.topbar .stats .usage.high b { color: #ff6b6b; }
 .nav-tabs .nav-tab.active { color: var(--accent); background: var(--panel); border-color: var(--line) var(--line) var(--panel); font-weight: 600; }
 .conn-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-top: 4px; }
 .conn-dialog { min-height: min(420px, 90vh); }
+
+/* Letras → passar pela voz */
+.voice-follow { margin: 10px 0; padding: 8px 10px; border-radius: 6px; background: rgba(255, 255, 255, .04); }
+.voice-follow > summary { cursor: pointer; font-weight: 600; }
+.voice-follow .meta { margin: 6px 0; }
+.voice-follow .check { margin: 6px 0; }
+.lyrics-side .voice-field { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; font-size: 12px; }
+.voice-model { margin: 6px 0; font-size: 12px; }
+.voice-meter { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .1); overflow: hidden; margin: 8px 0 4px; }
+.voice-meter span { display: block; height: 100%; background: #66bb6a; transition: width .12s; }
+.voice-heard { font-size: 12px; color: var(--muted); min-height: 18px; font-style: italic; }

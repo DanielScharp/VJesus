@@ -166,6 +166,9 @@ export type CheckState = { running: boolean; when?: string; errors?: number; war
 export type LibraryFolder = { id: string; name: string; parent?: string | null; source?: string | null; linked?: boolean }
 export type LibraryItem = { path: string; name: string; kind: 'video' | 'image' | 'presentation' | 'presentationFile'; folder: string; size: number; modified: string; tags: string[]; used: boolean }
 
+export type VoiceSettings = { enabled: boolean; deviceId: string | null; anticipation: number }
+/** Passar slides pela voz: ajustes, entradas de áudio do Windows e situação do modelo e da escuta. */
+export type VoiceState = { settings: VoiceSettings; devices: { id: string; name: string }[]; model: 'ok' | 'falta' | 'baixando'; progress: number | null; status: string; ok: boolean }
 export type HolyricsState = { settings: { enabled: boolean; host: string; port: number; token: string }; ok: boolean; status: string }
 
 export type PanicState = {
@@ -269,6 +272,8 @@ export type EngineMessage =
   | ({ type: 'performance' } & PerformanceState)
   | ({ type: 'panic' } & PanicState)
   | ({ type: 'holyrics' } & HolyricsState)
+  | ({ type: 'voice' } & VoiceState)
+  | { type: 'voiceLevel'; level: number; heard: string }
   | ({ type: 'outInfo' } & OutInfo)
   | ({ type: 'check' } & CheckState)
   | { type: 'library'; scanning: boolean; folders: string[]; items: LibraryItem[] | null; collections?: LibraryFolder[]; placement?: Record<string, string> }
@@ -387,6 +392,8 @@ export type UiMessage =
   | { type: 'panicBrowse' }
   | { type: 'panicBrowseVideo' }
   | { type: 'holyricsGet' }
+  | { type: 'voiceGet' | 'voiceModelDownload' | 'voiceModelImport' }
+  | { type: 'voiceSet'; settings: VoiceSettings }
   | { type: 'outGet' | 'outLogClear' }
   | { type: 'outSettings'; settings: OutSettings }
   | { type: 'outTest'; action: string }
