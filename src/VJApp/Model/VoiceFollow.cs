@@ -178,9 +178,9 @@ sealed class VoiceFollower
             Alignment bestA = default;
             for (int k = 0; k < _slides.Length; k++)
             {
-                if (k == Current || k == next) continue;
+                if (k == Current) continue; // o seguinte entra também: a antecedência pode ter ido para o slide errado
                 var a = Align(h, _slides[k]);
-                if (a.Strong < 3 || a.Score < 2.8 || a.LastHeard < n - 2) continue;
+                if ((a.Strong < 3 && a.Matched < 4) || a.Score < 2.8 || a.LastHeard < n - 2) continue;
                 if (a.Score < cur.Score + 1.0) continue;
                 // mesmo texto em dois slides (refrão escrito duas vezes): vale o mais perto, para frente
                 if (best < 0 || a.Score > bestA.Score + 0.01

@@ -106,6 +106,30 @@ public class VoiceFollowTests
     }
 
     [Fact]
+    public void DepoisDoRefraoRepetidoVaiParaOFinalQueFoiCantado()
+    {
+        // ordem cantada: verso 1, refrão, verso 2, refrão, final (o refrão está escrito uma vez só)
+        var f = new VoiceFollower(Song, 0) { Anticipation = 1.0 };
+        double t = 0;
+        foreach (int k in new[] { 0, 1, 2, 1 }) Sing(f, Song[k], ref t);
+        // errou o "próximo" (foi para o verso 2), mas a pessoa canta o final: vai para ele
+        Sing(f, "eu luz la rei da o\npara sempre sem fim", ref t);
+        Assert.Equal(3, f.Current);
+    }
+
+    [Fact]
+    public void ReconheceMesmoComPalavrasErradasEPerdidas()
+    {
+        var f = new VoiceFollower(Song, 0) { Anticipation = 1.0 };
+        double t = 0;
+        var moves = new List<int>();
+        moves.AddRange(Sing(f, "Quão és tu, Senhor meu Deus\nas obras são maravilhosas", ref t));
+        moves.AddRange(Sing(f, "Então minh'alma canta a ti Senhor\nde tu, quão grande és tu", ref t));
+        moves.AddRange(Sing(f, "Quando eu medito criação\nos céus de o e toda a que", ref t));
+        Assert.Equal([1, 2, 3], moves);
+    }
+
+    [Fact]
     public void RuidoEPalavrasSoltasNaoPassamSlide()
     {
         var f = new VoiceFollower(Song, 0) { Anticipation = 1 };
