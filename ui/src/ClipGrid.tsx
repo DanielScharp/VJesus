@@ -59,6 +59,8 @@ function fitMenu(el: HTMLDivElement | null) {
 
 // resolução e fps pedidos à câmera/placa de captura (se o aparelho não aceitar, abre no padrão dele)
 const CAPTURE_SIZES: [string, string][] = [['', 'Resolução padrão'], ['1280x720', '1280×720 (HD)'], ['1920x1080', '1920×1080 (Full HD)'], ['2560x1440', '2560×1440'], ['3840x2160', '3840×2160 (4K)'], ['720x480', '720×480 (SD)']]
+/** Câmera Virtual do OBS (mesma regra de CaptureOptions.IsObsVirtualCamera no C#). */
+const isObsVirtualCamera = (device: string) => /\bobs\b/i.test(device) && /virtual|cam/i.test(device)
 const CAPTURE_FPS: [number, string][] = [[0, 'FPS padrão'], [25, '25 fps'], [30, '30 fps'], [50, '50 fps'], [60, '60 fps']]
 
 export const BLEND_LABELS: Record<string, string> = {
@@ -349,6 +351,10 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                 {current?.kind === 'camera' && (
                   <>
                     <div className="menu-label">Captura: {current.name}</div>
+                    {isObsVirtualCamera(current.path ?? current.name) ? (
+                      // a câmera virtual abre sempre em NV12 na resolução do próprio OBS (outra resolução deixava a imagem verde)
+                      <div className="menu-empty">Resolução e fps vêm do OBS (Configurações → Vídeo)</div>
+                    ) : (
                     <div className="menu-inline">
                       <select value={current.captureSize ?? ''} onChange={(e) => send({ type: 'setCapture', ...cell, size: e.target.value || null, fps: current.captureFps ?? null })}>
                         {CAPTURE_SIZES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -357,6 +363,7 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                         {CAPTURE_FPS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                       </select>
                     </div>
+                    )}
                   </>
                 )}
                 <div className="menu-label">Câmeras e placas de captura</div>

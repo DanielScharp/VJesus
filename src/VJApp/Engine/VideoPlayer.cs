@@ -249,12 +249,18 @@ sealed unsafe class VideoPlayer : IDisposable
         if (liveDevice)
         {
             RegisterDevices();
-            AVDictionary* opts = null;
-            av_dict_set(&opts, "rtbufsize", "256M", 0);
-            if (!string.IsNullOrEmpty(captureSize)) av_dict_set(&opts, "video_size", captureSize, 0);
-            if (captureFps is > 0) av_dict_set(&opts, "framerate", captureFps.Value.ToString(), 0);
-            int r = avformat_open_input(&fmt, "video=" + path, av_find_input_format("dshow"), &opts);
-            av_dict_free(&opts);
+            // Câmera Virtual do OBS: pede NV12 na resolução do próprio OBS (os outros formatos chegavam verdes)
+            int r = -1;
+            foreach (var options in VJApp.Model.CaptureOptions.For(path, captureSize, captureFps))
+            {
+                AVDictionary* opts = null;
+                av_dict_set(&opts, "rtbufsize", "256M", 0);
+                foreach (var (key, value) in options) av_dict_set(&opts, key, value, 0);
+                fmt = null;
+                r = avformat_open_input(&fmt, "video=" + path, av_find_input_format("dshow"), &opts);
+                av_dict_free(&opts);
+                if (r >= 0) break;
+            }
             Check(r, $"abrir a câmera {path}");
         }
         else
