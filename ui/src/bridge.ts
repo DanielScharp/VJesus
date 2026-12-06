@@ -5,7 +5,16 @@ export type Display = { index: number; name: string; width: number; height: numb
 
 export type ClipKind = 'video' | 'plasma' | 'testCard' | 'camera' | 'spout' | 'lyrics' | 'ndi' | 'presentation' | 'web' | 'screen'
 export type PresentationState = { layer: number; layerName: string; name: string; slide: number; count: number; slides: number; labels: string[]; current: string; images: string[]; black?: boolean }
-export type LiveSources = { cameras: string[]; spout: string[]; ndi?: string[]; ndiAvailable?: boolean }
+export type LiveSources = { cameras: string[]; spout: string[]; ndi?: string[]; ndiAvailable?: boolean; phones?: string[] }
+/** Câmera do celular pela rede (Conexões → Câmera do celular). */
+export type PhoneCamInfo = {
+  lanUrl: string | null
+  tunnel: 'off' | 'downloading' | 'starting' | 'on' | 'error'
+  internetUrl: string | null
+  tunnelMessage: string | null
+  phones: { name: string; format: string; width: number; height: number; viewers: number; device: string | null }[]
+  error: string | null
+}
 export type GeneratorSettings = { type: string; speed: number; intensity: number; scale: number; detail: number; angle: number; colors: string[] }
 export type ClipProps = { speed: number; fit: 'encaixar' | 'preencher' | 'esticar'; zoom: number; offsetX: number; offsetY: number; volume: number; end: 'repetir' | 'parar' | 'seguir'; next?: ClipNext | null; inPoint?: number; outPoint?: number; rotation?: number; width?: number; height?: number; radius?: number[]; effects: EffectInstance[]
   opacity?: number; blendMode?: BlendMode | null; rotationX?: number; rotationY?: number; anchorX?: number; anchorY?: number
@@ -236,6 +245,7 @@ export type EngineMessage =
   | ({ type: 'control' } & ControlInfo)
   | ({ type: 'streaming' } & StreamingInfo)
   | ({ type: 'liveSources' } & LiveSources)
+  | ({ type: 'phoneCam' } & PhoneCamInfo)
   | { type: 'master'; brightness: number; speed: number; testCard: boolean }
   | { type: 'effects'; list: EffectDef[] }
   | { type: 'lyricsLibrary'; songs: Song[]; style: LyricStyle; scenes: LyricScene[] }
@@ -317,7 +327,11 @@ export type UiMessage =
   | { type: 'attackFire' | 'attackRelease'; id: string }
   | { type: 'attackStopAll' | 'attacksReset' }
   | { type: 'attacksSave'; attacks: AttackPreset[] }
-  | ({ type: 'setLiveClip'; kind: 'camera' | 'spout' | 'ndi'; name: string } & Cell)
+  | ({ type: 'setLiveClip'; kind: 'camera' | 'spout' | 'ndi' | 'phone'; name: string } & Cell)
+  | ({ type: 'setNetCamera'; url: string } & Cell)
+  | { type: 'phoneCamInfo' }
+  | { type: 'phoneTunnel'; on: boolean }
+  | { type: 'phoneNewLink' }
   | { type: 'listLiveSources' }
   | ({ type: 'moveClip'; fromLayer: number; fromColumn: number } & Cell)
   | ({ type: 'removeClip' } & Cell)

@@ -3,8 +3,9 @@ import { type ControlInfo, type StreamingInfo } from './bridge'
 import { ControlPanel, StreamingPanel } from './ControlPanel'
 import { HolyricsPanel } from './HolyricsPanel'
 import { OutPanel } from './OutActions'
+import { PhoneCameraPanel } from './PhoneCameraPanel'
 
-type Tab = 'remote' | 'osc' | 'midi' | 'holyrics' | 'ma2' | 'oscmidi' | 'stream'
+type Tab = 'remote' | 'phonecam' | 'osc' | 'midi' | 'holyrics' | 'ma2' | 'oscmidi' | 'stream'
 
 /** Abas de Conexões, separadas pelo sentido: o que chega no VJesus (entrada) e o que ele manda (saída). */
 const GROUPS: { title: string; hint: string; tabs: [Tab, string, string][] }[] = [
@@ -12,6 +13,7 @@ const GROUPS: { title: string; hint: string; tabs: [Tab, string, string][] }[] =
     title: 'Entrada', hint: 'outros aparelhos controlando ou mandando conteúdo para o VJesus',
     tabs: [
       ['remote', 'Celular e rede', 'Controle pelo celular e páginas para outros computadores (telão, roteiro, letra para o OBS)'],
+      ['phonecam', 'Câmera do celular', 'Usar a câmera de um celular no telão, pelo Wi-Fi ou pela internet (sem cabo)'],
       ['osc', 'OSC / Companion', 'Stream Deck, Companion e TouchOSC mandando comandos para o VJesus'],
       ['midi', 'MIDI', 'Controlador, pad ou teclado MIDI (MIDI learn)'],
       ['holyrics', 'Holyrics', 'Mostrar no telão o que o Holyrics está projetando'],
@@ -54,6 +56,7 @@ export function ConnectionsDialog({ control, streaming, learn, onLearn, onClose 
       <div className="conn-body">
         {(tab === 'remote' || tab === 'osc' || tab === 'midi') && <ControlPanel info={control} learn={learn} onLearn={onLearn} part={tab} />}
         {tab === 'holyrics' && <HolyricsPanel />}
+        {tab === 'phonecam' && <PhoneCameraPanel />}
         {(tab === 'ma2' || tab === 'oscmidi') && <OutPanel key={tab} part={tab} />}
         {tab === 'stream' && (streaming ? <StreamingPanel info={streaming} /> : <p className="meta">Carregando…</p>)}
       </div>

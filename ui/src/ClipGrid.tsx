@@ -61,6 +61,8 @@ function fitMenu(el: HTMLDivElement | null) {
 const CAPTURE_SIZES: [string, string][] = [['', 'Resolução padrão'], ['1280x720', '1280×720 (HD)'], ['1920x1080', '1920×1080 (Full HD)'], ['2560x1440', '2560×1440'], ['3840x2160', '3840×2160 (4K)'], ['720x480', '720×480 (SD)']]
 /** Câmera Virtual do OBS (mesma regra de CaptureOptions.IsObsVirtualCamera no C#). */
 const isObsVirtualCamera = (device: string) => /\bobs\b/i.test(device) && /virtual|cam/i.test(device)
+/** Celular (página /camera) ou câmera IP/app por endereço: a resolução vem de lá, não dá para pedir. */
+const isNetCamera = (path?: string | null) => !!path && (/^celular:/i.test(path) || /^[a-z]+:\/\//i.test(path))
 const CAPTURE_FPS: [number, string][] = [[0, 'FPS padrão'], [25, '25 fps'], [30, '30 fps'], [50, '50 fps'], [60, '60 fps']]
 
 export const BLEND_LABELS: Record<string, string> = {
@@ -351,7 +353,9 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                 {current?.kind === 'camera' && (
                   <>
                     <div className="menu-label">Captura: {current.name}</div>
-                    {isObsVirtualCamera(current.path ?? current.name) ? (
+                    {isNetCamera(current.path) ? (
+                      <div className="menu-empty">Resolução e fps vêm do celular ou da câmera da rede</div>
+                    ) : isObsVirtualCamera(current.path ?? current.name) ? (
                       // a câmera virtual abre sempre em NV12 na resolução do próprio OBS (outra resolução deixava a imagem verde)
                       <div className="menu-empty">Resolução e fps vêm do OBS (Configurações → Vídeo)</div>
                     ) : (
@@ -372,6 +376,15 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                   <button key={'c' + name} onClick={pick(() => send({ type: 'setLiveClip', kind: 'camera', name, ...cell }))}>{name}</button>
                 ))}
                 {live && live.cameras.length === 0 && <div className="menu-empty">nenhuma câmera ou placa de captura conectada</div>}
+                <div className="menu-label">Celulares conectados (pela rede)</div>
+                {live?.phones?.map((name) => (
+                  <button key={'p' + name} onClick={pick(() => send({ type: 'setLiveClip', kind: 'phone', name, ...cell }))}>📱 {name}</button>
+                ))}
+                {live && !live.phones?.length && <div className="menu-empty">nenhum: veja Conexões → Câmera do celular</div>}
+                <button onClick={pick(() => {
+                  const url = window.prompt('Endereço da câmera IP ou do app (RTSP, SRT, RTMP ou HTTP).\nEx.: rtsp://192.168.0.20:8554/live · http://192.168.0.20:4747/video', current?.kind === 'camera' && isNetCamera(current.path) && !current.path?.startsWith('celular:') ? current.path ?? '' : 'rtsp://')
+                  if (url && url.trim() && url.trim() !== 'rtsp://') send({ type: 'setNetCamera', ...cell, url: url.trim() })
+                })}>Câmera da rede por endereço (RTSP, SRT, HTTP)…</button>
                 <div className="menu-label">NDI (pela rede)</div>
                 {live && live.ndiAvailable === false && <div className="menu-empty">instale o NDI Tools (ndi.video/tools) e reabra o VJesus</div>}
                 {live?.ndiAvailable && !live.ndi?.length && <div className="menu-empty">procurando fontes NDI na rede…</div>}

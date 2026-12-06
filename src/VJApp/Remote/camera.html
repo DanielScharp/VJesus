@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111">
+<link rel="icon" href="data:,">
+<title>VJesus · Câmera do celular</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #111; color: #eee; font: 16px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { padding: 10px 14px; display: flex; align-items: center; gap: 10px; background: #1b1b1b; }
+  header b { font-size: 17px; }
+  #status { margin-left: auto; font-size: 13px; padding: 4px 10px; border-radius: 99px; background: #333; white-space: nowrap; }
+  #status.live { background: #c62828; color: #fff; font-weight: 700; }
+  #status.ready { background: #2e7d32; color: #fff; }
+  #status.warn { background: #f9a825; color: #111; }
+  main { flex: 1; position: relative; min-height: 0; background: #000; }
+  video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  #hint { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; font-size: 14px; background: linear-gradient(transparent, rgba(0,0,0,.8)); }
+  form { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: #1b1b1b; }
+  label { font-size: 12px; color: #aaa; display: flex; flex-direction: column; gap: 3px; }
+  input, select, button { font: inherit; padding: 10px; border-radius: 8px; border: 1px solid #444; background: #222; color: #eee; width: 100%; }
+  button { background: #1565c0; border-color: #1565c0; color: #fff; font-weight: 600; }
+  button.secondary { background: #333; border-color: #444; }
+  .full { grid-column: 1 / -1; }
+  #err { color: #ff8a80; font-size: 14px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header><b>VJesus</b><span>Câmera</span><span id="status">parado</span></header>
+<main>
+  <video id="video" autoplay muted playsinline></video>
+  <div id="hint">Deite o celular (horizontal) e deixe esta tela aberta e ligada enquanto ele estiver no telão.</div>
+</main>
+<form id="form" onsubmit="return false">
+  <label class="full">Nome desta câmera (aparece no VJesus)
+    <input id="name" maxlength="30" autocomplete="off">
+  </label>
+  <label>Câmera
+    <select id="facing">
+      <option value="environment">Traseira</option>
+      <option value="user">Frontal (selfie)</option>
+    </select>
+  </label>
+  <label>Qualidade
+    <select id="quality">
+      <option value="low">Leve (internet fraca)</option>
+      <option value="normal">Normal (720p)</option>
+      <option value="high">Alta (1080p)</option>
+    </select>
+  </label>
+  <div id="err" class="full hidden"></div>
+  <button id="start" class="full">Começar a transmitir</button>
+  <button id="stop" class="full secondary hidden">Parar</button>
+</form>
+<script>
+'use strict'
+const $ = (id) => document.getElementById(id)
+const video = $('video'), statusEl = $('status'), errEl = $('err')
+const key = new URLSearchParams(location.search).get('k') || ''
+const viaInternet = !/^(\d+\.){3}\d+$|^localhost$/.test(location.hostname)
+const QUALITY = {
+  low: { w: 854, h: 480, fps: 25, kbps: 900 },
+  normal: { w: 1280, h: 720, fps: 30, kbps: viaInternet ? 1800 : 3500 },
+  high: { w: 1920, h: 1080, fps: 30, kbps: viaInternet ? 3500 : 6000 },
+}
+const store = (k, v) => { try { localStorage.setItem('vjcam.' + k, v) } catch { /* modo anônimo */ } }
+const load = (k, d) => { try { return localStorage.getItem('vjcam.' + k) || d } catch { return d } }
+$('name').value = load('name', 'Celular')
+$('facing').value = load('facing', 'environment')
+$('quality').value = load('quality', viaInternet ? 'low' : 'normal')
+
+let running = false, stream = null, ws = null, onAir = false, retry = 0
+let encoder = null, encW = 0, encH = 0, frameCount = 0, wantKey = true, format = null
+let jpegBusy = false, lastJpeg = 0, wakeLock = null, loopId = 0
+
+function setStatus(text, cls) { statusEl.textContent = text; statusEl.className = cls || '' }
+function showError(text) { errEl.textContent = text || ''; errEl.classList.toggle('hidden', !text) }
+const q = () => QUALITY[$('quality').value] || QUALITY.normal
+
+// ---------------- câmera ----------------
+
+async function openCamera() {
+  if (stream) stream.getTracks().forEach((t) => t.stop())
+  const { w, h, fps } = q()
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: { ideal: $('facing').value }, width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps, max: fps } },
+  })
+  video.srcObject = stream
+  await video.play().catch(() => {})
+  sendHello()
+  const track = stream.getVideoTracks()[0]
+  track.addEventListener('ended', () => { if (running) setTimeout(restartCamera, 500) })
+  startLoop(track)
+}
+
+async function restartCamera() {
+  if (!running) return
+  try { await openCamera(); showError('') }
+  catch (e) { showError('Não consegui abrir a câmera: ' + e.message); setTimeout(restartCamera, 2000) }
+}
+
+// ---------------- codificação ----------------
+
+async function pickFormat() {
+  if (!('VideoEncoder' in window) || !('VideoFrame' in window)) return 'mjpeg'
+  try {
+    const r = await VideoEncoder.isConfigSupported(encoderConfig('avc1.42E01F', 1280, 720))
+    return r.supported ? 'h264' : 'mjpeg'
+  } catch { return 'mjpeg' }
+}
+
+function encoderConfig(codec, width, height) {
+  const { fps, kbps } = q()
+  return { codec, width, height, bitrate: kbps * 1000, framerate: fps, latencyMode: 'realtime', avc: { format: 'annexb' }, hardwareAcceleration: 'no-preference' }
+}
+
+async function makeEncoder(width, height) {
+  closeEncoder()
+  encW = width; encH = height
+  // perfis do mais simples (Baseline 3.1) ao mais capaz (High 4.0); o primeiro aceito para o tamanho vence
+  let config = null
+  for (const codec of ['avc1.42E01F', 'avc1.42E028', 'avc1.4D4028', 'avc1.640028']) {
+    const c = encoderConfig(codec, width, height)
+    try { if ((await VideoEncoder.isConfigSupported(c)).supported) { config = c; break } } catch { /* próximo */ }
+  }
+  if (!config) throw new Error('este celular não codifica H.264 em ' + width + '×' + height)
+  const enc = new VideoEncoder({
+    output: (chunk) => {
+      if (!ws || ws.readyState !== 1) return
+      const buf = new Uint8Array(chunk.byteLength + 1)
+      buf[0] = chunk.type === 'key' ? 1 : 0
+      chunk.copyTo(buf.subarray(1))
+      ws.send(buf)
+    },
+    error: (e) => { console.warn(e); encoder = null; wantKey = true },
+  })
+  enc.configure(config)
+  encoder = enc
+  wantKey = true
+  sendHello()
+}
+
+function closeEncoder() {
+  if (encoder) { try { encoder.close() } catch { /* já fechado */ } }
+  encoder = null; encW = encH = 0
+}
+
+let configuring = false
+async function encodeFrame(frame) {
+  // frame: VideoFrame (H.264) ou nada (JPEG pega do vídeo)
+  try {
+    if (!onAir || !ws || ws.readyState !== 1) return
+    if (format === 'mjpeg') return sendJpeg()
+    const w = frame.displayWidth & ~1, h = frame.displayHeight & ~1
+    if (!w || !h) return
+    if (!encoder || w !== encW || h !== encH) {
+      // primeira vez ou o celular girou: novo codificador e novo "hello" (o VJesus reabre na nova resolução)
+      if (configuring) return
+      configuring = true
+      try { await makeEncoder(w, h) } finally { configuring = false }
+      return
+    }
+    // rede lenta: pula quadros em vez de acumular atraso, e recomeça num quadro-chave
+    if (ws.bufferedAmount > 600000 || encoder.encodeQueueSize > 3) { wantKey = true; return }
+    const fps = q().fps
+    const keyFrame = wantKey || frameCount % (fps * 2) === 0
+    wantKey = false
+    frameCount++
+    encoder.encode(frame, { keyFrame })
+  } catch (e) {
+    showError('Falha ao codificar: ' + e.message + '. Tentando de novo…')
+    closeEncoder()
+  } finally {
+    if (frame) frame.close()
+  }
+}
+
+const canvas = document.createElement('canvas')
+function sendJpeg() {
+  const { w, fps } = q()
+  const now = performance.now()
+  if (jpegBusy || now - lastJpeg < 1000 / Math.min(fps, 20) || !video.videoWidth) return
+  if (ws.bufferedAmount > 600000) return
+  lastJpeg = now
+  const scale = Math.min(1, w / Math.max(video.videoWidth, video.videoHeight))
+  const cw = Math.round(video.videoWidth * scale) & ~1, ch = Math.round(video.videoHeight * scale) & ~1
+  if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; encW = cw; encH = ch; sendHello() }
+  canvas.getContext('2d').drawImage(video, 0, 0, cw, ch)
+  jpegBusy = true
+  canvas.toBlob(async (blob) => {
+    try {
+      if (blob && ws && ws.readyState === 1) {
+        const data = new Uint8Array(await blob.arrayBuffer())
+        const buf = new Uint8Array(data.length + 1)
+        buf[0] = 1
+        buf.set(data, 1)
+        ws.send(buf)
+      }
+    } finally { jpegBusy = false }
+  }, 'image/jpeg', viaInternet ? 0.6 : 0.75)
+}
+
+function startLoop(track) {
+  const id = ++loopId
+  // Chrome/Android: os quadros vêm direto da câmera, sem passar pelo elemento de vídeo
+  if (format === 'h264' && 'MediaStreamTrackProcessor' in window) {
+    const reader = new MediaStreamTrackProcessor({ track }).readable.getReader()
+    ;(async () => {
+      while (id === loopId) {
+        const { value, done } = await reader.read().catch(() => ({ done: true }))
+        if (done) break
+        if (id !== loopId) { value.close(); break }
+        if (onAir) await encodeFrame(value); else value.close()
+      }
+      reader.releaseLock?.()
+    })()
+    return
+  }
+  const tick = () => {
+    if (id !== loopId) return
+    if (onAir && video.videoWidth) {
+      if (format === 'mjpeg') encodeFrame(null)
+      else encodeFrame(new VideoFrame(video, { timestamp: Math.round(performance.now() * 1000) }))
+    }
+    if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(tick)
+    else setTimeout(tick, 1000 / q().fps)
+  }
+  tick()
+}
+
+// ---------------- conexão com o VJesus ----------------
+
+// tamanho que vai sair: o do codificador, ou (antes dele existir) o da câmera, reduzido no modo JPEG
+function outputSize() {
+  if (encW) return [encW, encH]
+  const vw = video.videoWidth, vh = video.videoHeight
+  if (!vw) return [0, 0]
+  const scale = format === 'mjpeg' ? Math.min(1, q().w / Math.max(vw, vh)) : 1
+  return [Math.round(vw * scale) & ~1, Math.round(vh * scale) & ~1]
+}
+
+// o VJesus reabre a câmera quando o formato ou o tamanho mudam; repetir o mesmo "hello" não faz nada lá
+let lastHello = ''
+function sendHello(force) {
+  if (!ws || ws.readyState !== 1) return
+  const [width, height] = outputSize()
+  const track = stream && stream.getVideoTracks()[0]
+  const hello = JSON.stringify({ type: 'hello', name: $('name').value, format, width, height, device: track ? track.label : null })
+  if (!force && hello === lastHello) return
+  lastHello = hello
+  ws.send(hello)
+}
+
+function connect() {
+  if (!running) return
+  setStatus(retry ? 'reconectando…' : 'conectando…', 'warn')
+  const sock = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/camera/ws?k=' + encodeURIComponent(key))
+  sock.binaryType = 'arraybuffer'
+  ws = sock
+  sock.onopen = () => { retry = 0; closeEncoder(); sendHello(true) }
+  sock.onmessage = (e) => {
+    if (typeof e.data !== 'string') return
+    let m; try { m = JSON.parse(e.data) } catch { return }
+    if (m.type === 'ok') { $('name').value = m.name; updateAir(m.viewers) }
+    else if (m.type === 'viewers') updateAir(m.count)
+    else if (m.type === 'key') wantKey = true
+  }
+  sock.onclose = () => {
+    if (ws !== sock) return
+    ws = null; onAir = false; closeEncoder()
+    if (!running) return
+    retry++
+    setStatus('sem conexão, tentando de novo…', 'warn')
+    setTimeout(connect, Math.min(5000, 500 * retry))
+  }
+  sock.onerror = () => { /* onclose cuida */ }
+}
+
+function updateAir(count) {
+  const was = onAir
+  onAir = count > 0
+  if (onAir && !was) wantKey = true
+  setStatus(onAir ? '● NO AR' : 'conectado · aguardando', onAir ? 'live' : 'ready')
+}
+
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && document.visibilityState === 'visible') wakeLock = await navigator.wakeLock.request('screen') } catch { /* sem permissão */ }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!running) return
+  if (document.visibilityState === 'visible') {
+    keepAwake()
+    const track = stream && stream.getVideoTracks()[0]
+    if (!track || track.readyState === 'ended') restartCamera()
+  } else setStatus('tela apagada: a câmera para', 'warn')
+})
+
+$('start').onclick = async () => {
+  showError('')
+  if (!window.isSecureContext || !navigator.mediaDevices) {
+    showError('O navegador bloqueou a câmera porque a página não está em https. Abra pelo QR code do VJesus.')
+    return
+  }
+  store('name', $('name').value); store('facing', $('facing').value); store('quality', $('quality').value)
+  try {
+    format = await pickFormat()
+    running = true
+    await openCamera()
+  } catch (e) {
+    running = false
+    showError(e.name === 'NotAllowedError' ? 'Permita o uso da câmera para este site nas configurações do navegador.' : 'Não consegui abrir a câmera: ' + e.message)
+    return
+  }
+  $('start').classList.add('hidden'); $('stop').classList.remove('hidden')
+  keepAwake()
+  connect()
+}
+
+$('stop').onclick = () => {
+  running = false; onAir = false; loopId++
+  closeEncoder()
+  if (ws) { const s = ws; ws = null; s.close() }
+  if (stream) stream.getTracks().forEach((t) => t.stop())
+  stream = null; video.srcObject = null
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null }
+  setStatus('parado', '')
+  $('stop').classList.add('hidden'); $('start').classList.remove('hidden')
+}
+
+// trocar câmera, qualidade ou nome durante a transmissão
+$('facing').onchange = () => { store('facing', $('facing').value); if (running) restartCamera() }
+$('quality').onchange = () => { store('quality', $('quality').value); closeEncoder(); if (running) restartCamera() }
+$('name').onchange = () => { store('name', $('name').value); if (running) sendHello() }
+</script>
+</body>
+</html>

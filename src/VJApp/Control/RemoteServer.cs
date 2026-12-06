@@ -53,6 +53,9 @@ sealed class RemoteServer : IAsyncDisposable
         app.MapGet("/letra", () => Results.File(Page("letra.html"), "text/html; charset=utf-8"));
         app.MapGet("/telao.mjpg", server.HandleStream);
         app.MapGet("/eventos", server.HandleEvents);
+        // câmera do celular: o navegador só libera a câmera em página segura, então manda para o HTTPS dela
+        app.MapGet("/camera", (HttpContext ctx) =>
+            Results.Redirect($"https://{ctx.Request.Host.Host}:{PhoneCameraServer.HttpsPort}/camera{ctx.Request.QueryString}"));
         await app.StartAsync();
         return server;
     }
