@@ -7,7 +7,7 @@ import { EffectChips, type ToggleEffect } from './EffectChips'
 import { DEFAULT_GEN, GeneratorPanel, genThumbStyle } from './GeneratorPanel'
 import { ClipPropsPanel, fmtTime } from './ClipProps'
 import { usePlaybackLayer } from './live'
-import { CarouselPanel } from './CarouselPanel'
+import { CarouselPanel, type CarouselPick } from './CarouselPanel'
 import { comboLabel, isTyping, keysOf, matches } from './shortcuts'
 import { TRANSITIONS, onMessage, send, sendFiles, type Transition, type CarouselRun, type EffectDef, type BlendMode, type Clip, type Composition, type GeneratorSettings, type LiveSources, type Display } from './bridge'
 
@@ -92,6 +92,21 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
   // "Editar animação": o projeto salvo ao lado do vídeo chega daqui
   useEffect(() => onMessage((m) => { if (m.type === 'kineticProject') setKinetic({ layer: m.layer, column: m.column, project: m.project as KProject }) }), [])
   const [carouselOpen, setCarouselOpen] = useState(false)
+  // sequência do carrossel aberta no painel (null = a que roda) e se o clique no grid está marcando imagens nela
+  const [seqView, setSeqView] = useState<string | null>(null)
+  const [seqPick, setSeqPick] = useState<CarouselPick>(null)
+  const deckId = comp.decks[comp.currentDeck]?.id
+  // trocou de aba: o painel volta para a sequência que roda nela e para de marcar
+  const [seqDeck, setSeqDeck] = useState(deckId)
+  if (seqDeck !== deckId) { setSeqDeck(deckId); setSeqView(null); setSeqPick(null) }
+  const deckCarousel = comp.decks[comp.currentDeck]?.carousel
+  const viewId = seqView ?? deckCarousel?.sequence ?? ''
+  const viewSeq = carouselOpen ? deckCarousel?.sequences?.find((q) => q.id === viewId) ?? null : null
+  const picking = viewSeq && seqPick ? seqPick : null
+  // marcas nas células: ★ fixa, número = posição na fila
+  const seqMark = new Map<string, string>()
+  viewSeq?.fixed.forEach((id) => seqMark.set(id, '★'))
+  viewSeq?.items.forEach((id, i) => seqMark.set(id, String(i + 1)))
   const [menu, setMenu] = useState<Menu | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [colMenu, setColMenu] = useState<{ column: number; x: number; y: number } | null>(null)
@@ -189,13 +204,13 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
         ))}
         <button className="small" title="Nova aba de clips" onClick={() => send({ type: 'deckAdd' })}>+ Aba</button>
         <button className={`small carousel-btn ${carouselOpen ? 'active' : ''}`} title="Passa de coluna em coluna sozinho, no tempo escolhido"
-          onClick={(e) => { e.stopPropagation(); setCarouselOpen(!carouselOpen) }}>
+          onClick={(e) => { e.stopPropagation(); setCarouselOpen(!carouselOpen); setSeqPick(null) }}>
           ⟳ Carrossel{carousels.some((r) => r.deckId === comp.decks[comp.currentDeck]?.id) ? ' ●' : ''}
         </button>
       </div>
-      {carouselOpen && <CarouselPanel comp={comp} running={carousels} />}
+      {carouselOpen && <CarouselPanel comp={comp} running={carousels} view={viewId} onView={setSeqView} pick={seqPick} onPick={setSeqPick} />}
 
-    <div className="grid" onMouseLeave={() => { hover.current = null }}>
+    <div className={`grid ${picking ? 'seq-picking' : ''}`} onMouseLeave={() => { hover.current = null }}>
       <div className="grid-row grid-head">
         <div className="layer-head">
           <button className="small" onClick={() => send({ type: 'clearAll' })}>Limpar tudo</button>
@@ -265,9 +280,10 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
               const clip = layer.clips[c]
               const key = `${li}:${c}`
               const active = layer.active === c
+              const mark = clip?.id ? seqMark.get(clip.id) : undefined
               return (
                 <div key={c} data-address={clip ? `/composition/layers/${li + 1}/clips/${c + 1}/connect` : undefined}
-                  className={`cell ${clip ? 'filled' : 'empty'} ${active ? 'active' : ''} ${dropTarget === key ? 'drop' : ''} ${propsEdit?.layer === li && propsEdit?.column === c ? 'editing' : ''}`}
+                  className={`cell ${clip ? 'filled' : 'empty'} ${active ? 'active' : ''} ${dropTarget === key ? 'drop' : ''} ${propsEdit?.layer === li && propsEdit?.column === c ? 'editing' : ''} ${mark ? 'seq-in' : ''}`}
                   draggable={!!clip}
                   onMouseEnter={() => { hover.current = { layer: li, column: c } }}
                   onDragStart={(e) => { e.dataTransfer.setData(CLIP_MIME, key); e.dataTransfer.effectAllowed = 'copyMove' }}
@@ -281,6 +297,8 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                   onDrop={(e) => onDrop(e, li, c)}
                   onClick={(e) => {
                     e.stopPropagation()
+                    // marcando imagens para a sequência do carrossel: o clique põe/tira, não toca
+                    if (picking && viewSeq && deckId) { if (clip) send({ type: 'carouselPick', deckId, sequence: viewSeq.id, layer: li, column: c, role: picking }); return }
                     if (clip) send({ type: 'trigger', layer: li, column: c })
                     else { send({ type: 'listLiveSources' }); setMenu({ layer: li, column: c, x: e.clientX, y: e.clientY, filled: false }) }
                   }}
@@ -296,6 +314,7 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                       <span className={`clip-name ${propsEdit?.layer === li && propsEdit?.column === c ? 'editing' : ''}`} title="Clique no nome para ver e mudar as propriedades (sem tocar o clip)"
                         onClick={(e) => { e.stopPropagation(); setMenu(null); setPropsEdit(propsEdit?.layer === li && propsEdit?.column === c ? null : { layer: li, column: c }) }}>{clip.name}</span>
                       {active && <ClipProgress layer={li} />}
+                      {mark && <span className={`seq-badge ${mark === '★' ? 'fixed' : ''}`} title={mark === '★' ? 'Fixa na sequência' : `Posição ${mark} na sequência`}>{mark}</span>}
                     </>
                   ) : (
                     <span className="plus">+</span>
