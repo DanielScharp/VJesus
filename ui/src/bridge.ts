@@ -24,7 +24,7 @@ export type ClipProps = { speed: number; fit: 'encaixar' | 'preencher' | 'estica
 export type ClipNext = { action: 'clip' | 'proxima' | 'limpar'; deckId?: string | null; layer: number; column: number }
 /** Posição, tamanho, giro e cantos (px: ↖ ↗ ↘ ↙) da layer inteira. */
 export type LayerTransform = { x: number; y: number; scale: number; width: number; height: number; rotation: number; radius: number[] }
-export type Clip = { kind: ClipKind; path: string | null; name: string; captureSize?: string | null; captureFps?: number | null; gen?: GeneratorSettings | null; props?: ClipProps | null; duration?: number | null; sourceWidth?: number | null; sourceHeight?: number | null }
+export type Clip = { id?: string | null; kind: ClipKind; path: string | null; name: string; captureSize?: string | null; captureFps?: number | null; gen?: GeneratorSettings | null; props?: ClipProps | null; duration?: number | null; sourceWidth?: number | null; sourceHeight?: number | null }
 
 export const BLEND_MODES = ['normal', 'add', 'multiply', 'screen', 'overlay', 'difference', 'lighten', 'darken', 'subtract', 'exclusion', 'hardLight', 'softLight', 'colorDodge', 'colorBurn', 'linearLight', 'divide', 'hue', 'saturation', 'color', 'luminosity'] as const
 export type BlendMode = (typeof BLEND_MODES)[number]
@@ -58,8 +58,10 @@ export type Layer = {
 }
 
 export type DeckClip = { kind: ClipKind; name: string; path: string | null }
-export type CarouselSettings = { seconds: number; allLayers: boolean; layers: number[]; skipEmpty: boolean }
-export type CarouselRun = { deckId: string; column: number; nextAt: number }
+/** Sequência salva do carrossel: clips fixos (ex.: arte no painel central) e a fila que se reveza (Ids dos clips). */
+export type CarouselSequence = { id: string; name: string; items: string[]; fixed: string[] }
+export type CarouselSettings = { seconds: number; allLayers: boolean; layers: number[]; skipEmpty: boolean; sequences?: CarouselSequence[]; sequence?: string | null }
+export type CarouselRun = { deckId: string; column: number; nextAt: number; sequence?: string | null }
 export type Deck = { id: string; name: string; carousel?: CarouselSettings | null; columns?: number; columnNames?: (string | null)[]; clips?: (DeckClip | null)[][] }
 export type Composition = { columns: number; columnNames?: (string | null)[]; layers: Layer[]; masterEffects: EffectInstance[]; decks: Deck[]; currentDeck: number }
 
@@ -398,7 +400,8 @@ export type UiMessage =
   | { type: 'presentationBlack'; layer: number }
   | { type: 'presentationClicker'; global: boolean }
   | { type: 'ledTest'; mode: 'off' | 'regua' | 'partes' }
-  | { type: 'carouselRun'; deckId: string; on: boolean }
+  | { type: 'carouselRun'; deckId: string; on: boolean; sequence?: string }
+  | { type: 'carouselPick'; deckId: string; sequence: string; layer: number; column: number; role: 'item' | 'fixed' }
   | { type: 'carouselStep'; deckId: string; direction: 1 | -1 }
   | { type: 'updateCheck' | 'updateDownload' | 'updateInstall' }
   | { type: 'performanceGet' | 'performanceTest' }

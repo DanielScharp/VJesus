@@ -38,6 +38,12 @@ sealed class LayerTransform
 
 sealed class Clip
 {
+    /// <summary>
+    /// Identidade do clip na aba (para as sequências do carrossel acharem o clip mesmo se ele mudar de célula).
+    /// Só ganha um quando entra numa sequência; a cópia (Copiar/Colar, Duplicar) nasce sem.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Id { get; set; }
     public ClipKind Kind { get; set; }
     public string? Path { get; set; }
     public string Name { get; set; } = "";
@@ -195,6 +201,27 @@ sealed class CarouselSettings
     public List<int> Layers { get; set; } = [];
     /// <summary>Pula as colunas sem nenhum clip nas layers do carrossel.</summary>
     public bool SkipEmpty { get; set; } = true;
+    /// <summary>Sequências salvas desta aba (clips escolhidos à mão; veja <see cref="CarouselSequence"/>).</summary>
+    public List<CarouselSequence> Sequences { get; set; } = [];
+    /// <summary>Sequência que roda (Id); null = o carrossel clássico, de coluna em coluna.</summary>
+    public string? Sequence { get; set; }
+
+    /// <summary>A sequência escolhida, se ainda existe.</summary>
+    public CarouselSequence? ActiveSequence() => Sequence == null ? null : Sequences.FirstOrDefault(q => q.Id == Sequence);
+}
+
+/// <summary>
+/// Sequência do carrossel: os clips que ficam fixos (ex.: a arte da categoria no painel central) e os que se
+/// revezam, na ordem escolhida (ex.: os candidatos nos painéis laterais). Cada clip toca na layer onde está no grid.
+/// </summary>
+sealed class CarouselSequence
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Name { get; set; } = "Sequência";
+    /// <summary>Clips (Id) que se revezam, nesta ordem.</summary>
+    public List<string> Items { get; set; } = [];
+    /// <summary>Clips (Id) que entram junto com a sequência e ficam parados.</summary>
+    public List<string> Fixed { get; set; } = [];
 }
 
 /// <summary>
