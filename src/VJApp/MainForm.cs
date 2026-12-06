@@ -151,6 +151,7 @@ sealed partial class MainForm : Form
         int L() => (int)msg["layer"]!;
         int C() => (int)msg["column"]!;
 
+        if (OnPhoneCamMessage((string?)msg["type"], msg)) return;
         switch ((string?)msg["type"])
         {
             case "hello":
@@ -345,21 +346,44 @@ sealed partial class MainForm : Form
                 {
                     var cameras = VideoPlayer.ListCameras();
                     var spout = SpoutReceiver.ListSenders().Where(n => n != _streamActive.Spout).ToList();
-                    Send(new { type = "liveSources", cameras, spout, ndi = new List<string>(), ndiAvailable = NdiReceiver.Available });
+                    var phones = _phones.List().Select(p => p.Name).ToList();
+                    Send(new { type = "liveSources", cameras, spout, ndi = new List<string>(), ndiAvailable = NdiReceiver.Available, phones });
                     // NDI demora um pouco para achar as fontes da rede: manda de novo quando chegar
                     if (NdiReceiver.Available)
                     {
                         var ndi = NdiReceiver.ListSources().Where(n => !_streamActive.Ndi?.Contains(n.Split('(').Last().TrimEnd(')')) ?? true).ToList();
-                        Send(new { type = "liveSources", cameras, spout, ndi, ndiAvailable = true });
+                        Send(new { type = "liveSources", cameras, spout, ndi, ndiAvailable = true, phones });
                     }
                 });
                 break;
 
             case "setLiveClip":
-                _comp.Layers[L()].Clips[C()] = Clip.Live((string?)msg["kind"] switch { "spout" => ClipKind.Spout, "ndi" => ClipKind.Ndi, _ => ClipKind.Camera }, (string)msg["name"]!);
+                if ((string?)msg["kind"] == "phone")
+                {
+                    // celular conectado pela página /camera: o clip guarda o nome dele e reabre sozinho quando ele volta
+                    string phonePath = NetCamera.PhonePrefix + NetCamera.CleanPhoneName((string?)msg["name"]);
+                    _comp.Layers[L()].Clips[C()] = new Clip { Kind = ClipKind.Camera, Path = phonePath, Name = NetCamera.DisplayName(phonePath) };
+                }
+                else
+                    _comp.Layers[L()].Clips[C()] = Clip.Live((string?)msg["kind"] switch { "spout" => ClipKind.Spout, "ndi" => ClipKind.Ndi, _ => ClipKind.Camera }, (string)msg["name"]!);
                 if (_comp.ActiveHere(_comp.Layers[L()]) == C()) ClearLayer(L());
                 CompositionChanged();
                 break;
+
+            case "setNetCamera":
+            {
+                // câmera IP ou app de celular que transmite (DroidCam, IP Webcam, Larix): RTSP, SRT, RTMP, HTTP...
+                var url = NetCamera.NormalizeUrl((string?)msg["url"]);
+                if (url == null)
+                {
+                    Send(new { type = "error", message = "Endereço de câmera inválido. Exemplos: rtsp://192.168.0.20:8554/live, http://192.168.0.20:4747/video, srt://192.168.0.20:9000" });
+                    break;
+                }
+                _comp.Layers[L()].Clips[C()] = new Clip { Kind = ClipKind.Camera, Path = url, Name = NetCamera.DisplayName(url) };
+                if (_comp.ActiveHere(_comp.Layers[L()]) == C()) ClearLayer(L());
+                CompositionChanged();
+                break;
+            }
 
             case "setClipProps":
                 SetClipProps(L(), C(), msg["props"]);
@@ -373,7 +397,7 @@ sealed partial class MainForm : Form
             {
                 // resolução/fps de uma câmera ou placa de captura (reabre se estiver tocando)
                 var cl = _comp.Layers[L()].Clips[C()];
-                if (cl?.Kind != ClipKind.Camera) break;
+                if (cl?.Kind != ClipKind.Camera || NetCamera.IsNetwork(cl.Path)) break;
                 cl.CaptureSize = string.IsNullOrEmpty((string?)msg["size"]) ? null : (string?)msg["size"];
                 cl.CaptureFps = (int?)msg["fps"] is > 0 and var f ? f : null;
                 if (_comp.ActiveHere(_comp.Layers[L()]) == C()) Retrigger(L(), C());
@@ -598,10 +622,13 @@ sealed partial class MainForm : Form
                 _comp.Layers[layer].ActiveDeck = deckId;
                 _comp.Layers[layer].PlayingClip = clip;
                 ApplyClipProps(layer, clip);
+                bool network = NetCamera.IsNetwork(device);
+                string label = network ? NetCamera.DisplayName(device) : device;
                 Task.Run(async () =>
                 {
                     // tenta de novo a cada 2 s enquanto o clip estiver ativo
                     // (ex.: a Câmera Virtual do OBS só entrega imagem depois de "Iniciar câmera virtual")
+                    // câmera da rede (celular, RTSP...): se a conexão cair, o último quadro fica na tela e ela é reaberta
                     bool warned = false;
                     while (true)
                     {
@@ -610,12 +637,20 @@ sealed partial class MainForm : Form
                         try
                         {
                             VideoPlayer cam;
-                            try { cam = new VideoPlayer(device, liveDevice: true, clip.CaptureSize, clip.CaptureFps); }
-                            catch when (clip.CaptureSize != null || clip.CaptureFps != null)
+                            if (network)
                             {
-                                // o aparelho não aceita a resolução/fps pedida: abre no padrão dele
-                                cam = new VideoPlayer(device, liveDevice: true);
-                                Send(new { type = "error", message = $"{device} não aceita {clip.CaptureSize ?? ""} {(clip.CaptureFps is { } fps ? fps + " fps" : "")}; abri na resolução padrão do aparelho." });
+                                string url = await OnUi(() => NetCameraUrl(device)) ?? throw new InvalidOperationException("o servidor da câmera do celular não abriu");
+                                cam = new VideoPlayer(url, liveDevice: true);
+                            }
+                            else
+                            {
+                                try { cam = new VideoPlayer(device, liveDevice: true, clip.CaptureSize, clip.CaptureFps); }
+                                catch when (clip.CaptureSize != null || clip.CaptureFps != null)
+                                {
+                                    // o aparelho não aceita a resolução/fps pedida: abre no padrão dele
+                                    cam = new VideoPlayer(device, liveDevice: true);
+                                    Send(new { type = "error", message = $"{device} não aceita {clip.CaptureSize ?? ""} {(clip.CaptureFps is { } fps ? fps + " fps" : "")}; abri na resolução padrão do aparelho." });
+                                }
                             }
                             var queued = BeginInvoke(() =>
                             {
@@ -623,17 +658,28 @@ sealed partial class MainForm : Form
                                 _players[layer] = cam;
                                 _renderer!.SetLayerSource(layer, SourceKind.Video, cam);
                             });
-                            if (queued == null) cam.Dispose(); // a janela já fechou
-                            return;
+                            if (queued == null) { cam.Dispose(); return; } // a janela já fechou
+                            if (!network) return;
+                            if (warned) Send(new { type = "notice", message = $"{label}: imagem de volta." });
+                            warned = false;
+                            // vigia a conexão: caiu = reabre (o motor libera o player antigo quando o novo entra)
+                            while (!cam.Ended)
+                            {
+                                await Task.Delay(500);
+                                if (!await OnUi(() => layer < _comp.Layers.Count && _comp.Layers[layer].PlayingClip == clip && layer < _players.Length && _players[layer] == cam)) return;
+                            }
+                            Send(new { type = "error", message = $"{label}: a conexão caiu. A última imagem fica no telão enquanto tento reconectar." });
+                            warned = true;
                         }
                         catch (Exception ex)
                         {
                             if (!warned)
                             {
-                                string hint = device.Contains("OBS", StringComparison.OrdinalIgnoreCase)
+                                string hint = network ? NetCameraHint(device)
+                                    : device.Contains("OBS", StringComparison.OrdinalIgnoreCase)
                                     ? " No OBS, clique em \"Iniciar câmera virtual\"; a imagem aparece sozinha."
                                     : " Confira se a câmera não está em uso por outro programa; vou continuar tentando.";
-                                Send(new { type = "error", message = $"Câmera {device} ainda não está entregando imagem.{hint} ({ex.Message})" });
+                                Send(new { type = "error", message = $"Câmera {label} ainda não está entregando imagem.{hint} ({ex.Message})" });
                                 warned = true;
                             }
                             await Task.Delay(2000);
