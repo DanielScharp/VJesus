@@ -49,7 +49,7 @@ static class CarouselPlan
         if (layer < 0 || layer >= deck.Clips.Count || column < 0 || column >= deck.Clips[layer].Length) return false;
         if (deck.Clips[layer][column] is not { } clip) return false;
         // Id único na aba: se outro clip já usa o mesmo (cópia antiga), este ganha um novo
-        if (clip.Id == null || Find(deck, clip.Id) != (layer, column)) clip.Id = Guid.NewGuid().ToString("N")[..10];
+        if (clip.Id == null || UsedElsewhere(deck, clip.Id, layer, column)) clip.Id = Guid.NewGuid().ToString("N")[..10];
         var id = clip.Id;
         var list = fixedRole ? seq.Fixed : seq.Items;
         var other = fixedRole ? seq.Items : seq.Fixed;
@@ -59,5 +59,14 @@ static class CarouselPlan
             list.Add(id);
         }
         return true;
+    }
+
+    /// <summary>Outra célula da aba tem um clip com o mesmo Id?</summary>
+    static bool UsedElsewhere(Deck deck, string id, int layer, int column)
+    {
+        for (int l = 0; l < deck.Clips.Count; l++)
+            for (int c = 0; c < deck.Clips[l].Length; c++)
+                if ((l != layer || c != column) && deck.Clips[l][c]?.Id == id) return true;
+        return false;
     }
 }
