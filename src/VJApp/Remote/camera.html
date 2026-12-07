@@ -129,12 +129,19 @@ async function makeEncoder(width, height) {
     try { if ((await VideoEncoder.isConfigSupported(c)).supported) { config = c; break } } catch { /* próximo */ }
   }
   if (!config) throw new Error('este celular não codifica H.264 em ' + width + '×' + height)
+  let avcc = null // configuração (SPS/PPS) quando o navegador entrega no formato AVCC em vez de Annex B
   const enc = new VideoEncoder({
-    output: (chunk) => {
+    output: (chunk, meta) => {
+      if (meta && meta.decoderConfig && meta.decoderConfig.description) avcc = parseAvcc(meta.decoderConfig.description)
       if (!ws || ws.readyState !== 1) return
-      const buf = new Uint8Array(chunk.byteLength + 1)
-      buf[0] = chunk.type === 'key' ? 1 : 0
-      chunk.copyTo(buf.subarray(1))
+      const raw = new Uint8Array(chunk.byteLength)
+      chunk.copyTo(raw)
+      const key = chunk.type === 'key'
+      const data = toAnnexB(raw, key, avcc)
+      if (!data) { wantKey = true; return } // sem a configuração ainda: espera o próximo quadro-chave
+      const buf = new Uint8Array(data.length + 1)
+      buf[0] = key ? 1 : 0
+      buf.set(data, 1)
       ws.send(buf)
     },
     error: (e) => { console.warn(e); encoder = null; wantKey = true },
@@ -143,6 +150,47 @@ async function makeEncoder(width, height) {
   encoder = enc
   wantKey = true
   sendHello()
+}
+
+// O VJesus lê H.264 "Annex B" (cada pedaço começa com 00 00 00 01). O Safari do iPhone pode entregar no formato
+// AVCC (tamanho na frente de cada pedaço, SPS/PPS separados): aqui ele é convertido, e o quadro-chave leva o SPS/PPS.
+function parseAvcc(desc) {
+  const b = desc instanceof ArrayBuffer ? new Uint8Array(desc) : new Uint8Array(desc.buffer, desc.byteOffset, desc.byteLength)
+  if (b.length < 7 || b[0] !== 1) return null
+  const lengthSize = (b[4] & 3) + 1
+  const sets = []
+  let p = 5
+  for (let kind = 0; kind < 2; kind++) {
+    const count = kind === 0 ? b[p++] & 0x1f : b[p++]
+    for (let i = 0; i < count && p + 2 <= b.length; i++) {
+      const len = (b[p] << 8) | b[p + 1]; p += 2
+      sets.push(b.subarray(p, p + len)); p += len
+    }
+  }
+  return { lengthSize, sets }
+}
+
+const START = [0, 0, 0, 1]
+function isAnnexB(d) { return d.length > 4 && d[0] === 0 && d[1] === 0 && (d[2] === 1 || (d[2] === 0 && d[3] === 1)) }
+
+function toAnnexB(d, key, cfg) {
+  if (isAnnexB(d)) return d
+  if (!cfg) return null
+  const parts = []
+  if (key) for (const s of cfg.sets) parts.push(START, s)
+  let p = 0
+  while (p + cfg.lengthSize <= d.length) {
+    let len = 0
+    for (let i = 0; i < cfg.lengthSize; i++) len = len * 256 + d[p + i]
+    p += cfg.lengthSize
+    if (len <= 0 || p + len > d.length) return null // não é AVCC: não manda lixo para o VJesus
+    parts.push(START, d.subarray(p, p + len))
+    p += len
+  }
+  const out = new Uint8Array(parts.reduce((n, x) => n + x.length, 0))
+  let o = 0
+  for (const x of parts) { out.set(x, o); o += x.length }
+  return out
 }
 
 function closeEncoder() {
