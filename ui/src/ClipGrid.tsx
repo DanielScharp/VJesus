@@ -7,7 +7,7 @@ import { EffectChips, type ToggleEffect } from './EffectChips'
 import { DEFAULT_GEN, GeneratorPanel, genThumbStyle } from './GeneratorPanel'
 import { ClipPropsPanel, fmtTime } from './ClipProps'
 import { usePlaybackLayer } from './live'
-import { CarouselPanel } from './CarouselPanel'
+import { CarouselPanel, type CarouselPick } from './CarouselPanel'
 import { comboLabel, isTyping, keysOf, matches } from './shortcuts'
 import { TRANSITIONS, onMessage, send, sendFiles, type Transition, type CarouselRun, type EffectDef, type BlendMode, type Clip, type Composition, type GeneratorSettings, type LiveSources, type Display } from './bridge'
 
@@ -59,6 +59,10 @@ function fitMenu(el: HTMLDivElement | null) {
 
 // resolução e fps pedidos à câmera/placa de captura (se o aparelho não aceitar, abre no padrão dele)
 const CAPTURE_SIZES: [string, string][] = [['', 'Resolução padrão'], ['1280x720', '1280×720 (HD)'], ['1920x1080', '1920×1080 (Full HD)'], ['2560x1440', '2560×1440'], ['3840x2160', '3840×2160 (4K)'], ['720x480', '720×480 (SD)']]
+/** Câmera Virtual do OBS (mesma regra de CaptureOptions.IsObsVirtualCamera no C#). */
+const isObsVirtualCamera = (device: string) => /\bobs\b/i.test(device) && /virtual|cam/i.test(device)
+/** Celular (página /camera) ou câmera IP/app por endereço: a resolução vem de lá, não dá para pedir. */
+const isNetCamera = (path?: string | null) => !!path && (/^celular:/i.test(path) || /^[a-z]+:\/\//i.test(path))
 const CAPTURE_FPS: [number, string][] = [[0, 'FPS padrão'], [25, '25 fps'], [30, '30 fps'], [50, '50 fps'], [60, '60 fps']]
 
 export const BLEND_LABELS: Record<string, string> = {
@@ -88,6 +92,21 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
   // "Editar animação": o projeto salvo ao lado do vídeo chega daqui
   useEffect(() => onMessage((m) => { if (m.type === 'kineticProject') setKinetic({ layer: m.layer, column: m.column, project: m.project as KProject }) }), [])
   const [carouselOpen, setCarouselOpen] = useState(false)
+  // sequência do carrossel aberta no painel (null = a que roda) e se o clique no grid está marcando imagens nela
+  const [seqView, setSeqView] = useState<string | null>(null)
+  const [seqPick, setSeqPick] = useState<CarouselPick>(null)
+  const deckId = comp.decks[comp.currentDeck]?.id
+  // trocou de aba: o painel volta para a sequência que roda nela e para de marcar
+  const [seqDeck, setSeqDeck] = useState(deckId)
+  if (seqDeck !== deckId) { setSeqDeck(deckId); setSeqView(null); setSeqPick(null) }
+  const deckCarousel = comp.decks[comp.currentDeck]?.carousel
+  const viewId = seqView ?? deckCarousel?.sequence ?? ''
+  const viewSeq = carouselOpen ? deckCarousel?.sequences?.find((q) => q.id === viewId) ?? null : null
+  const picking = viewSeq && seqPick ? seqPick : null
+  // marcas nas células: ★ fixa, número = posição na fila
+  const seqMark = new Map<string, string>()
+  viewSeq?.fixed.forEach((id) => seqMark.set(id, '★'))
+  viewSeq?.items.forEach((id, i) => seqMark.set(id, String(i + 1)))
   const [menu, setMenu] = useState<Menu | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [colMenu, setColMenu] = useState<{ column: number; x: number; y: number } | null>(null)
@@ -185,13 +204,13 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
         ))}
         <button className="small" title="Nova aba de clips" onClick={() => send({ type: 'deckAdd' })}>+ Aba</button>
         <button className={`small carousel-btn ${carouselOpen ? 'active' : ''}`} title="Passa de coluna em coluna sozinho, no tempo escolhido"
-          onClick={(e) => { e.stopPropagation(); setCarouselOpen(!carouselOpen) }}>
+          onClick={(e) => { e.stopPropagation(); setCarouselOpen(!carouselOpen); setSeqPick(null) }}>
           ⟳ Carrossel{carousels.some((r) => r.deckId === comp.decks[comp.currentDeck]?.id) ? ' ●' : ''}
         </button>
       </div>
-      {carouselOpen && <CarouselPanel comp={comp} running={carousels} />}
+      {carouselOpen && <CarouselPanel comp={comp} running={carousels} view={viewId} onView={setSeqView} pick={seqPick} onPick={setSeqPick} />}
 
-    <div className="grid" onMouseLeave={() => { hover.current = null }}>
+    <div className={`grid ${picking ? 'seq-picking' : ''}`} onMouseLeave={() => { hover.current = null }}>
       <div className="grid-row grid-head">
         <div className="layer-head">
           <button className="small" onClick={() => send({ type: 'clearAll' })}>Limpar tudo</button>
@@ -261,9 +280,10 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
               const clip = layer.clips[c]
               const key = `${li}:${c}`
               const active = layer.active === c
+              const mark = clip?.id ? seqMark.get(clip.id) : undefined
               return (
                 <div key={c} data-address={clip ? `/composition/layers/${li + 1}/clips/${c + 1}/connect` : undefined}
-                  className={`cell ${clip ? 'filled' : 'empty'} ${active ? 'active' : ''} ${dropTarget === key ? 'drop' : ''} ${propsEdit?.layer === li && propsEdit?.column === c ? 'editing' : ''}`}
+                  className={`cell ${clip ? 'filled' : 'empty'} ${active ? 'active' : ''} ${dropTarget === key ? 'drop' : ''} ${propsEdit?.layer === li && propsEdit?.column === c ? 'editing' : ''} ${mark ? 'seq-in' : ''}`}
                   draggable={!!clip}
                   onMouseEnter={() => { hover.current = { layer: li, column: c } }}
                   onDragStart={(e) => { e.dataTransfer.setData(CLIP_MIME, key); e.dataTransfer.effectAllowed = 'copyMove' }}
@@ -277,6 +297,8 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                   onDrop={(e) => onDrop(e, li, c)}
                   onClick={(e) => {
                     e.stopPropagation()
+                    // marcando imagens para a sequência do carrossel: o clique põe/tira, não toca
+                    if (picking && viewSeq && deckId) { if (clip) send({ type: 'carouselPick', deckId, sequence: viewSeq.id, layer: li, column: c, role: picking }); return }
                     if (clip) send({ type: 'trigger', layer: li, column: c })
                     else { send({ type: 'listLiveSources' }); setMenu({ layer: li, column: c, x: e.clientX, y: e.clientY, filled: false }) }
                   }}
@@ -292,6 +314,7 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                       <span className={`clip-name ${propsEdit?.layer === li && propsEdit?.column === c ? 'editing' : ''}`} title="Clique no nome para ver e mudar as propriedades (sem tocar o clip)"
                         onClick={(e) => { e.stopPropagation(); setMenu(null); setPropsEdit(propsEdit?.layer === li && propsEdit?.column === c ? null : { layer: li, column: c }) }}>{clip.name}</span>
                       {active && <ClipProgress layer={li} />}
+                      {mark && <span className={`seq-badge ${mark === '★' ? 'fixed' : ''}`} title={mark === '★' ? 'Fixa na sequência' : `Posição ${mark} na sequência`}>{mark}</span>}
                     </>
                   ) : (
                     <span className="plus">+</span>
@@ -349,6 +372,12 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                 {current?.kind === 'camera' && (
                   <>
                     <div className="menu-label">Captura: {current.name}</div>
+                    {isNetCamera(current.path) ? (
+                      <div className="menu-empty">Resolução e fps vêm do celular ou da câmera da rede</div>
+                    ) : isObsVirtualCamera(current.path ?? current.name) ? (
+                      // a câmera virtual abre sempre em NV12 na resolução do próprio OBS (outra resolução deixava a imagem verde)
+                      <div className="menu-empty">Resolução e fps vêm do OBS (Configurações → Vídeo)</div>
+                    ) : (
                     <div className="menu-inline">
                       <select value={current.captureSize ?? ''} onChange={(e) => send({ type: 'setCapture', ...cell, size: e.target.value || null, fps: current.captureFps ?? null })}>
                         {CAPTURE_SIZES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -357,6 +386,7 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                         {CAPTURE_FPS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                       </select>
                     </div>
+                    )}
                   </>
                 )}
                 <div className="menu-label">Câmeras e placas de captura</div>
@@ -365,6 +395,15 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                   <button key={'c' + name} onClick={pick(() => send({ type: 'setLiveClip', kind: 'camera', name, ...cell }))}>{name}</button>
                 ))}
                 {live && live.cameras.length === 0 && <div className="menu-empty">nenhuma câmera ou placa de captura conectada</div>}
+                <div className="menu-label">Celulares conectados (pela rede)</div>
+                {live?.phones?.map((name) => (
+                  <button key={'p' + name} onClick={pick(() => send({ type: 'setLiveClip', kind: 'phone', name, ...cell }))}>📱 {name}</button>
+                ))}
+                {live && !live.phones?.length && <div className="menu-empty">nenhum: veja Conexões → Câmera do celular</div>}
+                <button onClick={pick(() => {
+                  const url = window.prompt('Endereço da câmera IP ou do app (RTSP, SRT, RTMP ou HTTP).\nEx.: rtsp://192.168.0.20:8554/live · http://192.168.0.20:4747/video', current?.kind === 'camera' && isNetCamera(current.path) && !current.path?.startsWith('celular:') ? current.path ?? '' : 'rtsp://')
+                  if (url && url.trim() && url.trim() !== 'rtsp://') send({ type: 'setNetCamera', ...cell, url: url.trim() })
+                })}>Câmera da rede por endereço (RTSP, SRT, HTTP)…</button>
                 <div className="menu-label">NDI (pela rede)</div>
                 {live && live.ndiAvailable === false && <div className="menu-empty">instale o NDI Tools (ndi.video/tools) e reabra o VJesus</div>}
                 {live?.ndiAvailable && !live.ndi?.length && <div className="menu-empty">procurando fontes NDI na rede…</div>}

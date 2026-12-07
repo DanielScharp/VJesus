@@ -76,6 +76,8 @@ sealed partial class MainForm
         StartStreaming();
         try { StartOut(); }
         catch (Exception ex) { Program.LogError("saídas", ex); }
+        try { StartVoice(); }
+        catch (Exception ex) { Program.LogError("voz", ex); }
         var problems = new List<string>();
         try { _osc = new OscServer(OscPort, (a, v) => BeginInvoke(() => { NoteOsc(a, v); ApplyControl(a, v); })); }
         catch (Exception ex) { problems.Add($"OSC na porta {OscPort}: {ex.Message}"); }
@@ -94,6 +96,7 @@ sealed partial class MainForm
                 RemoteSnapshot);
         }
         catch (Exception ex) { problems.Add($"Controle remoto na porta {RemotePort}: {ex.Message}"); }
+        await StartPhoneCameras();
 
         if (_midi != null) _midi.IgnoreDevice = _outSettings.MidiDevice;
         _remoteState = RemoteState();
@@ -106,7 +109,9 @@ sealed partial class MainForm
         _osc?.Dispose();
         _midi?.Dispose();
         StopOut();
+        StopVoice();
         if (_remote != null) _ = _remote.DisposeAsync().AsTask();
+        StopPhoneCameras();
     }
 
     // ---------------- endereços ----------------

@@ -11,9 +11,13 @@ static class ClipCopy
     static readonly JsonSerializerOptions Options = new();
 
     /// <summary>Cópia profunda do clip (nada fica compartilhado com o original).</summary>
-    public static Clip Copy(Clip clip) =>
-        JsonSerializer.Deserialize<Clip>(JsonSerializer.Serialize(clip, Options), Options)
-        ?? throw new InvalidOperationException("não consegui copiar o clip");
+    public static Clip Copy(Clip clip)
+    {
+        var copy = JsonSerializer.Deserialize<Clip>(JsonSerializer.Serialize(clip, Options), Options)
+            ?? throw new InvalidOperationException("não consegui copiar o clip");
+        copy.Id = null; // a cópia é outro clip: não entra nas sequências do carrossel do original
+        return copy;
+    }
 
     /// <summary>Linha de clips copiada célula por célula (para duplicar uma layer sem dividir os clips).</summary>
     public static Clip?[] CopyRow(Clip?[] row) => [.. row.Select(c => c is null ? null : Copy(c))];

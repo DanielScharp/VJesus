@@ -5,7 +5,16 @@ export type Display = { index: number; name: string; width: number; height: numb
 
 export type ClipKind = 'video' | 'plasma' | 'testCard' | 'camera' | 'spout' | 'lyrics' | 'ndi' | 'presentation' | 'web' | 'screen'
 export type PresentationState = { layer: number; layerName: string; name: string; slide: number; count: number; slides: number; labels: string[]; current: string; images: string[]; black?: boolean }
-export type LiveSources = { cameras: string[]; spout: string[]; ndi?: string[]; ndiAvailable?: boolean }
+export type LiveSources = { cameras: string[]; spout: string[]; ndi?: string[]; ndiAvailable?: boolean; phones?: string[] }
+/** Câmera do celular pela rede (Conexões → Câmera do celular). */
+export type PhoneCamInfo = {
+  lanUrl: string | null
+  tunnel: 'off' | 'downloading' | 'starting' | 'on' | 'error'
+  internetUrl: string | null
+  tunnelMessage: string | null
+  phones: { name: string; format: string; width: number; height: number; viewers: number; device: string | null }[]
+  error: string | null
+}
 export type GeneratorSettings = { type: string; speed: number; intensity: number; scale: number; detail: number; angle: number; colors: string[] }
 export type ClipProps = { speed: number; fit: 'encaixar' | 'preencher' | 'esticar'; zoom: number; offsetX: number; offsetY: number; volume: number; end: 'repetir' | 'parar' | 'seguir'; next?: ClipNext | null; inPoint?: number; outPoint?: number; rotation?: number; width?: number; height?: number; radius?: number[]; effects: EffectInstance[]
   opacity?: number; blendMode?: BlendMode | null; rotationX?: number; rotationY?: number; anchorX?: number; anchorY?: number
@@ -15,7 +24,7 @@ export type ClipProps = { speed: number; fit: 'encaixar' | 'preencher' | 'estica
 export type ClipNext = { action: 'clip' | 'proxima' | 'limpar'; deckId?: string | null; layer: number; column: number }
 /** Posição, tamanho, giro e cantos (px: ↖ ↗ ↘ ↙) da layer inteira. */
 export type LayerTransform = { x: number; y: number; scale: number; width: number; height: number; rotation: number; radius: number[] }
-export type Clip = { kind: ClipKind; path: string | null; name: string; captureSize?: string | null; captureFps?: number | null; gen?: GeneratorSettings | null; props?: ClipProps | null; duration?: number | null; sourceWidth?: number | null; sourceHeight?: number | null }
+export type Clip = { id?: string | null; kind: ClipKind; path: string | null; name: string; captureSize?: string | null; captureFps?: number | null; gen?: GeneratorSettings | null; props?: ClipProps | null; duration?: number | null; sourceWidth?: number | null; sourceHeight?: number | null }
 
 export const BLEND_MODES = ['normal', 'add', 'multiply', 'screen', 'overlay', 'difference', 'lighten', 'darken', 'subtract', 'exclusion', 'hardLight', 'softLight', 'colorDodge', 'colorBurn', 'linearLight', 'divide', 'hue', 'saturation', 'color', 'luminosity'] as const
 export type BlendMode = (typeof BLEND_MODES)[number]
@@ -49,8 +58,10 @@ export type Layer = {
 }
 
 export type DeckClip = { kind: ClipKind; name: string; path: string | null }
-export type CarouselSettings = { seconds: number; allLayers: boolean; layers: number[]; skipEmpty: boolean }
-export type CarouselRun = { deckId: string; column: number; nextAt: number }
+/** Sequência salva do carrossel: clips fixos (ex.: arte no painel central) e a fila que se reveza (Ids dos clips). */
+export type CarouselSequence = { id: string; name: string; items: string[]; fixed: string[] }
+export type CarouselSettings = { seconds: number; allLayers: boolean; layers: number[]; skipEmpty: boolean; sequences?: CarouselSequence[]; sequence?: string | null }
+export type CarouselRun = { deckId: string; column: number; nextAt: number; sequence?: string | null }
 export type Deck = { id: string; name: string; carousel?: CarouselSettings | null; columns?: number; columnNames?: (string | null)[]; clips?: (DeckClip | null)[][] }
 export type Composition = { columns: number; columnNames?: (string | null)[]; layers: Layer[]; masterEffects: EffectInstance[]; decks: Deck[]; currentDeck: number }
 
@@ -166,6 +177,9 @@ export type CheckState = { running: boolean; when?: string; errors?: number; war
 export type LibraryFolder = { id: string; name: string; parent?: string | null; source?: string | null; linked?: boolean }
 export type LibraryItem = { path: string; name: string; kind: 'video' | 'image' | 'presentation' | 'presentationFile'; folder: string; size: number; modified: string; tags: string[]; used: boolean }
 
+export type VoiceSettings = { enabled: boolean; deviceId: string | null; anticipation: number }
+/** Passar slides pela voz: ajustes, entradas de áudio do Windows e situação do modelo e da escuta. */
+export type VoiceState = { settings: VoiceSettings; devices: { id: string; name: string }[]; model: 'ok' | 'falta' | 'baixando'; progress: number | null; status: string; ok: boolean }
 export type HolyricsState = { settings: { enabled: boolean; host: string; port: number; token: string }; ok: boolean; status: string }
 
 export type PanicState = {
@@ -244,6 +258,7 @@ export type EngineMessage =
   | ({ type: 'control' } & ControlInfo)
   | ({ type: 'streaming' } & StreamingInfo)
   | ({ type: 'liveSources' } & LiveSources)
+  | ({ type: 'phoneCam' } & PhoneCamInfo)
   | { type: 'master'; brightness: number; speed: number; testCard: boolean }
   | { type: 'effects'; list: EffectDef[] }
   | { type: 'lyricsLibrary'; songs: Song[]; style: LyricStyle; scenes: LyricScene[] }
@@ -283,6 +298,8 @@ export type EngineMessage =
   | { type: 'errorsReport'; text: string }
   | ({ type: 'panic' } & PanicState)
   | ({ type: 'holyrics' } & HolyricsState)
+  | ({ type: 'voice' } & VoiceState)
+  | { type: 'voiceLevel'; level: number; heard: string }
   | ({ type: 'outInfo' } & OutInfo)
   | ({ type: 'check' } & CheckState)
   | { type: 'library'; scanning: boolean; folders: string[]; items: LibraryItem[] | null; collections?: LibraryFolder[]; placement?: Record<string, string> }
@@ -326,7 +343,11 @@ export type UiMessage =
   | { type: 'attackFire' | 'attackRelease'; id: string }
   | { type: 'attackStopAll' | 'attacksReset' }
   | { type: 'attacksSave'; attacks: AttackPreset[] }
-  | ({ type: 'setLiveClip'; kind: 'camera' | 'spout' | 'ndi'; name: string } & Cell)
+  | ({ type: 'setLiveClip'; kind: 'camera' | 'spout' | 'ndi' | 'phone'; name: string } & Cell)
+  | ({ type: 'setNetCamera'; url: string } & Cell)
+  | { type: 'phoneCamInfo' }
+  | { type: 'phoneTunnel'; on: boolean }
+  | { type: 'phoneNewLink' }
   | { type: 'listLiveSources' }
   | ({ type: 'moveClip'; fromLayer: number; fromColumn: number } & Cell)
   | ({ type: 'removeClip' } & Cell)
@@ -393,7 +414,8 @@ export type UiMessage =
   | { type: 'presentationBlack'; layer: number }
   | { type: 'presentationClicker'; global: boolean }
   | { type: 'ledTest'; mode: 'off' | 'regua' | 'partes' }
-  | { type: 'carouselRun'; deckId: string; on: boolean }
+  | { type: 'carouselRun'; deckId: string; on: boolean; sequence?: string }
+  | { type: 'carouselPick'; deckId: string; sequence: string; layer: number; column: number; role: 'item' | 'fixed' }
   | { type: 'carouselStep'; deckId: string; direction: 1 | -1 }
   | { type: 'updateCheck' | 'updateDownload' | 'updateInstall' }
   | { type: 'performanceGet' | 'performanceTest' }
@@ -404,6 +426,8 @@ export type UiMessage =
   | { type: 'panicBrowse' }
   | { type: 'panicBrowseVideo' }
   | { type: 'holyricsGet' }
+  | { type: 'voiceGet' | 'voiceModelDownload' | 'voiceModelImport' }
+  | { type: 'voiceSet'; settings: VoiceSettings }
   | { type: 'outGet' | 'outLogClear' }
   | { type: 'outSettings'; settings: OutSettings }
   | { type: 'outTest'; action: string }

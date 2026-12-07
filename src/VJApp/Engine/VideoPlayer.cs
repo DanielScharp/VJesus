@@ -29,6 +29,7 @@ sealed unsafe class VideoPlayer : IDisposable
 {
     const int QueueSize = 4;
     const int AVERROR_EOF = -541478725;
+    const int AVERROR_EAGAIN = -11;
     const int SWS_BILINEAR = 2;
     const int AVSEEK_FLAG_BACKWARD = 1;
     const long NoPts = long.MinValue; // AV_NOPTS_VALUE
@@ -52,6 +53,13 @@ sealed unsafe class VideoPlayer : IDisposable
     public double FrameRate { get; }
     /// <summary>Câmera/dispositivo ao vivo (sem duração; sempre mostra o quadro mais novo).</summary>
     public bool IsLive { get; }
+    /// <summary>Câmera pela rede (endereço RTSP/SRT/HTTP ou celular): quando a conexão cai, <see cref="Ended"/> fica true.</summary>
+    public bool IsNetwork { get; }
+    /// <summary>A câmera da rede parou de mandar imagem (conexão caiu): quem abriu deve abrir de novo.</summary>
+    public bool Ended => _ended;
+    volatile bool _ended;
+    /// <summary>Guardado para o coletor de lixo não liberar o callback enquanto o FFmpeg pode chamá-lo.</summary>
+    AVIOInterruptCB_callback? _interrupt;
     /// <summary>Formato da textura: B8G8R8A8 (BGRA), BC1/BC3/BC7 (HAP direto na GPU) ou R8 (luminância do NV12).</summary>
     public Format TextureFormat { get; } = Format.B8G8R8A8_UNorm;
     public HapColor Color { get; } = HapColor.Rgb;
@@ -246,15 +254,36 @@ sealed unsafe class VideoPlayer : IDisposable
         FilePath = path;
         IsLive = liveDevice;
         AVFormatContext* fmt = null;
-        if (liveDevice)
+        if (liveDevice && VJApp.Model.NetCamera.IsUrl(path))
+        {
+            // câmera pela rede (celular, câmera IP, DroidCam, RTSP/SRT/HTTP): pode demorar ou cair; o callback de
+            // interrupção deixa fechar a qualquer hora sem esperar o tempo limite da rede
+            IsNetwork = true;
+            _interrupt = _ => _running ? 0 : 1;
+            fmt = avformat_alloc_context();
+            fmt->interrupt_callback.callback = _interrupt;
+            AVDictionary* opts = null;
+            foreach (var (key, value) in VJApp.Model.NetCamera.OpenOptions(path)) av_dict_set(&opts, key, value, 0);
+            var hint = VJApp.Model.NetCamera.FormatHint(path);
+            int r = avformat_open_input(&fmt, path, hint != null ? av_find_input_format(hint) : null, &opts);
+            av_dict_free(&opts);
+            Check(r, $"abrir a câmera {VJApp.Model.NetCamera.DisplayName(path)}");
+        }
+        else if (liveDevice)
         {
             RegisterDevices();
-            AVDictionary* opts = null;
-            av_dict_set(&opts, "rtbufsize", "256M", 0);
-            if (!string.IsNullOrEmpty(captureSize)) av_dict_set(&opts, "video_size", captureSize, 0);
-            if (captureFps is > 0) av_dict_set(&opts, "framerate", captureFps.Value.ToString(), 0);
-            int r = avformat_open_input(&fmt, "video=" + path, av_find_input_format("dshow"), &opts);
-            av_dict_free(&opts);
+            // Câmera Virtual do OBS: pede NV12 na resolução do próprio OBS (os outros formatos chegavam verdes)
+            int r = -1;
+            foreach (var options in VJApp.Model.CaptureOptions.For(path, captureSize, captureFps))
+            {
+                AVDictionary* opts = null;
+                av_dict_set(&opts, "rtbufsize", "256M", 0);
+                foreach (var (key, value) in options) av_dict_set(&opts, key, value, 0);
+                fmt = null;
+                r = avformat_open_input(&fmt, "video=" + path, av_find_input_format("dshow"), &opts);
+                av_dict_free(&opts);
+                if (r >= 0) break;
+            }
             Check(r, $"abrir a câmera {path}");
         }
         else
@@ -306,6 +335,12 @@ sealed unsafe class VideoPlayer : IDisposable
             bool heavy = (long)SourceWidth * SourceHeight > 1920L * 1088 || CodecName is "hevc" or "av1" or "libdav1d" or "vp9";
             HardwareDecode = !IsLive && !IsStill && (mode == "gpu" || mode == "auto" && heavy) && TryHardware(decoder);
             _codec->thread_count = HardwareDecode ? 1 : 0; // na placa, mais threads só gastam memória
+            if (IsNetwork)
+            {
+                // câmera da rede: threads por fatia (não por quadro), senão cada thread segura um quadro e soma atraso
+                _codec->thread_type = 2; // FF_THREAD_SLICE
+                _codec->flags |= 1 << 19; // AV_CODEC_FLAG_LOW_DELAY
+            }
             Check(avcodec_open2(_codec, decoder, null), "abrir codec");
             // reduz na mesma passada que converte a cor (não custa a mais)
             double shrink = Math.Min(1, Math.Min((double)MaxSide / SourceWidth, (double)MaxSide / SourceHeight));
@@ -547,6 +582,12 @@ sealed unsafe class VideoPlayer : IDisposable
                 }
 
                 int ret = av_read_frame(_fmt, pkt);
+                if (ret < 0 && IsNetwork && ret != AVERROR_EAGAIN)
+                {
+                    // conexão caiu ou o tempo limite passou: segura o último quadro e avisa para reabrir
+                    _ended = true;
+                    break;
+                }
                 if (ret < 0 && IsLive) { Thread.Sleep(5); continue; } // câmera sem quadro novo ainda
                 if (_hitOut && ret >= 0) { av_packet_unref(pkt); ret = AVERROR_EOF; } // ponto de saída = fim do trecho
                 if (ret == AVERROR_EOF && IsStill && _stillShown) { Thread.Sleep(100); continue; } // imagem parada: segura o quadro (só acorda para um seek)
@@ -595,7 +636,8 @@ sealed unsafe class VideoPlayer : IDisposable
         catch (Exception ex)
         {
             // arquivo com defeito, decodificação na placa que falhou...: o clip para, o programa continua
-            VJApp.Program.LogError("vídeo " + Path.GetFileName(FilePath), ex);
+            if (IsNetwork) _ended = true; // câmera da rede: é reaberta
+            else VJApp.Program.LogError("vídeo " + Path.GetFileName(FilePath), ex);
         }
         finally
         {
