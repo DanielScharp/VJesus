@@ -15,7 +15,8 @@ public class NetCameraPlayerTests
     [Fact]
     public void ArquivoQueMudaDeTamanhoNaoDerrubaOPrograma()
     {
-        using var player = new VideoPlayer(Sample);
+        // MPEG-TS (com tempos de quadro, como uma transmissão): 15 quadros 640×480 e depois 15 em 320×240
+        using var player = new VideoPlayer(Path.Combine(AppContext.BaseDirectory, "troca-tamanho.ts"));
         Assert.Equal(640, player.Width);
         int frames = 0;
         VideoFrame? shown = null;
@@ -25,7 +26,7 @@ public class NetCameraPlayerTests
             if (player.TakeFrame(shown) is { } f) { shown = f; frames++; }
             Thread.Sleep(10);
         }
-        Assert.True(frames > 20, $"só {frames} quadros");
+        Assert.True(frames > 20, $"só {frames} quadros (a troca de tamanho é no 16º)");
     }
 
     [Fact]
@@ -41,7 +42,7 @@ public class NetCameraPlayerTests
             using var client = await listener.AcceptTcpClientAsync();
             using var stream = client.GetStream();
             var buf = new byte[4096];
-            await stream.ReadAsync(buf); // o pedido HTTP
+            _ = await stream.ReadAsync(buf); // o pedido HTTP (só precisa chegar)
             await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n"u8.ToArray());
             // devagar, como ao vivo, e segura a conexão aberta depois (só o tamanho novo deve encerrar)
             for (int i = 0; i < data.Length; i += 2048)
