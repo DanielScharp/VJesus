@@ -104,6 +104,7 @@ sealed class KineticWindow : Form
         core.WebMessageReceived += (_, ev) =>
         {
             var json = ev.WebMessageAsJson;
+            if (json.Contains("\"uiError\"")) { ErrorReports.RecordUiError(json); return; }
             if (json.Contains("\"kineticFrame\""))
             {
                 using var doc = JsonDocument.Parse(json);

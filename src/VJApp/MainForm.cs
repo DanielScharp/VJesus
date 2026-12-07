@@ -145,8 +145,21 @@ sealed partial class MainForm : Form
 
     void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        var msg = JsonNode.Parse(e.WebMessageAsJson);
-        if (msg is null || _renderer is null) return;
+        JsonNode? msg;
+        try { msg = JsonNode.Parse(e.WebMessageAsJson); }
+        catch (Exception ex) { Program.LogError("tela (mensagem inválida)", ex); return; }
+        if (msg is null) return;
+        var type = (string?)msg["type"];
+        NoteUiMessage(type, msg); // cada erro diz o que a pessoa estava fazendo
+        if (type == "uiError") { ErrorReports.RecordUiError(e.WebMessageAsJson); return; }
+        if (_renderer is null) return;
+        // um clique que dá erro é anotado (com qual ação foi) e o programa continua
+        try { HandleWebMessage(msg, e); }
+        catch (Exception ex) { Program.LogError($"tela ({type})", ex); }
+    }
+
+    void HandleWebMessage(JsonNode msg, CoreWebView2WebMessageReceivedEventArgs e)
+    {
 
         int L() => (int)msg["layer"]!;
         int C() => (int)msg["column"]!;
@@ -202,6 +215,7 @@ sealed partial class MainForm : Form
                 SendHolyrics();
                 RecoverLiveState();
                 SendFileProblems();
+                SendErrorsBadge(); // contagem de erros novos no menu e a pergunta sobre o envio
                 if (_renderer?.DeviceNotice is { } gpuNotice) Send(new { type = "error", message = gpuNotice });
                 break;
 
@@ -230,6 +244,7 @@ sealed partial class MainForm : Form
             case var libType when libType?.StartsWith("library") == true: OnLibraryMessage(libType, msg); break;
             case var panicType when panicType?.StartsWith("panic") == true: OnPanicMessage(panicType, msg); break;
             case var perfType when perfType?.StartsWith("performance") == true: OnPerformanceMessage(perfType, msg); break;
+            case var errType when errType?.StartsWith("errors") == true: OnErrorsMessage(errType, msg); break;
             case "appearanceSet": OnAppearanceMessage(msg); break;
             case "undo": Undo(); break;
             case "trashGet" or "trashRestore" or "trashEmpty": OnTrashMessage((string)msg["type"]!, msg); break;
@@ -582,6 +597,7 @@ sealed partial class MainForm : Form
     {
         clip ??= _comp.Layers[layer].Clips[column];
         if (clip == null) return;
+        ErrorReports.Note($"no ar: layer {layer + 1} ← {clip.Kind.ToString().ToLowerInvariant()} \"{(clip.Kind == ClipKind.Video && clip.Path != null ? Path.GetFileName(clip.Path) : clip.Name)}\"");
         FireActions(clip.Props?.Actions, $"Clip {clip.Name}");
         deckId ??= _comp.Current.Id;
         _endFired.Remove(layer);

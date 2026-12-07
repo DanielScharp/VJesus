@@ -132,6 +132,7 @@ sealed partial class MainForm
     void ApplyControl(string address, float value)
     {
         if (_renderer == null) return;
+        ErrorReports.Note($"controle: {address} = {value:0.##}", "controle:" + address); // fader arrastando: uma linha só
         bool press = value >= 0.5f;
         Match m;
 
