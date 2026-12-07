@@ -87,6 +87,8 @@ sealed unsafe class VideoPlayer : IDisposable
     AVCodecContext* _codec;
     SwsContext* _sws;
     int _swsFormat = -1;
+    /// <summary>Tamanho de entrada para o qual o conversor (swscale) foi criado.</summary>
+    int _swsWidth, _swsHeight;
     /// <summary>Formato que o swscale entrega: BGRA ou NV12.</summary>
     AVPixelFormat _dstFormat = AVPixelFormat.Bgra;
     /// <summary>Quadro na memória para onde vai a imagem decodificada pela placa.</summary>
@@ -303,6 +305,10 @@ sealed unsafe class VideoPlayer : IDisposable
         CodecName = new string((sbyte*)decoder->name);
         SourceWidth = st->codecpar->width;
         SourceHeight = st->codecpar->height;
+        // tamanho que não faz sentido (câmera da rede que ainda não mandou a configuração, dado estragado):
+        // não abre, em vez de criar quadros de tamanho zero ou enormes
+        if (SourceWidth <= 0 || SourceHeight <= 0 || SourceWidth > 8192 || SourceHeight > 8192)
+            throw new InvalidOperationException($"tamanho de imagem inválido ({SourceWidth}×{SourceHeight})");
         Width = SourceWidth;
         Height = SourceHeight;
         // a do stream de vídeo: o arquivo inteiro pode durar mais quando o áudio é mais longo, e o vídeo ficaria parado no fim
@@ -368,6 +374,8 @@ sealed unsafe class VideoPlayer : IDisposable
                     SWS_BILINEAR, null, null, null);
                 if (_sws == null) throw new InvalidOperationException("Formato de pixel não suportado.");
                 _swsFormat = (int)_codec->pix_fmt;
+                _swsWidth = SourceWidth;
+                _swsHeight = SourceHeight;
                 if (IsNv12) _yuvMatrix = ChooseMatrix(_codec->colorspace, KeepRange(_sws) || _codec->color_range == AVColorRange.Jpeg, SourceHeight);
             }
             TextureWidth = Width;
@@ -566,7 +574,7 @@ sealed unsafe class VideoPlayer : IDisposable
         try
         {
             double dropBefore = -1;
-            while (_running)
+            while (_running && !_ended)
             {
                 // seek pendente?
                 double target;
@@ -741,12 +749,25 @@ sealed unsafe class VideoPlayer : IDisposable
             _swFrame->pts = frame->pts;
             frame = _swFrame;
         }
-        if (_sws == null || _swsFormat != frame->format)
+        // o quadro precisa ter o tamanho que o conversor espera: um quadro maior ou menor fazia o swscale ler fora da
+        // memória do quadro e derrubava o programa inteiro (iPhone pela rede). Câmera da rede: reabre no tamanho novo.
+        int fw = frame->width, fh = frame->height;
+        if (fw <= 0 || fh <= 0) { lock (_lock) _free.Push(slot); return; }
+        if (IsNetwork && (fw != SourceWidth || fh != SourceHeight))
+        {
+            lock (_lock) _free.Push(slot);
+            _ended = true;
+            return;
+        }
+        if (_sws == null || _swsFormat != frame->format || fw != _swsWidth || fh != _swsHeight)
         {
             if (_sws != null) sws_freeContext(_sws);
-            _sws = sws_getContext(SourceWidth, SourceHeight, (AVPixelFormat)frame->format, Width, Height, _dstFormat,
+            // a saída continua do mesmo tamanho (os quadros da fila e a textura já existem)
+            _sws = sws_getContext(fw, fh, (AVPixelFormat)frame->format, Width, Height, _dstFormat,
                 SWS_BILINEAR, null, null, null);
             _swsFormat = frame->format;
+            _swsWidth = fw;
+            _swsHeight = fh;
             if (_sws == null) { lock (_lock) _free.Push(slot); return; }
             if (IsNv12) Volatile.Write(ref _yuvMatrix, ChooseMatrix(decoded->colorspace, KeepRange(_sws) || decoded->color_range == AVColorRange.Jpeg, SourceHeight));
         }
@@ -757,7 +778,7 @@ sealed unsafe class VideoPlayer : IDisposable
             int[] dstStride = IsNv12 ? [Width, Width, 0, 0] : [slot.Stride, 0, 0, 0];
             byte*[] srcData = [(byte*)frame->data[0], (byte*)frame->data[1], (byte*)frame->data[2], (byte*)frame->data[3]];
             int[] srcStride = [frame->linesize[0], frame->linesize[1], frame->linesize[2], frame->linesize[3]];
-            sws_scale(_sws, srcData, srcStride, 0, SourceHeight, dstData, dstStride);
+            sws_scale(_sws, srcData, srcStride, 0, fh, dstData, dstStride);
         }
         Publish(slot);
     }
