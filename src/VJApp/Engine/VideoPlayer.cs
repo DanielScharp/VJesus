@@ -778,9 +778,30 @@ sealed unsafe class VideoPlayer : IDisposable
             int[] dstStride = IsNv12 ? [Width, Width, 0, 0] : [slot.Stride, 0, 0, 0];
             byte*[] srcData = [(byte*)frame->data[0], (byte*)frame->data[1], (byte*)frame->data[2], (byte*)frame->data[3]];
             int[] srcStride = [frame->linesize[0], frame->linesize[1], frame->linesize[2], frame->linesize[3]];
-            sws_scale(_sws, srcData, srcStride, 0, fh, dstData, dstStride);
+            if (IsNv12 && frame->format == (int)AVPixelFormat.Nv12 && fw == Width && fh == Height)
+            {
+                // NV12 do mesmo tamanho (Câmera Virtual do OBS, vídeo decodificado na placa): o swscale "só copia",
+                // mas a cópia dele pula o plano UV do NV12 (o FFmpeg 7.1 trata o NV12 como se tivesse 3 planos e
+                // ignora o segundo quando não há terceiro). Sem cor, a imagem ficava toda verde. Copia aqui mesmo,
+                // linha por linha, o que ainda é mais leve.
+                CopyPlane(srcData[0], srcStride[0], dstData[0], Width, Width, Height);
+                CopyPlane(srcData[1], srcStride[1], dstData[1], Width, Width, Height / 2);
+            }
+            else sws_scale(_sws, srcData, srcStride, 0, fh, dstData, dstStride);
         }
         Publish(slot);
+    }
+
+    /// <summary>Copia um plano de imagem linha por linha (as linhas de origem podem ter sobra no fim).</summary>
+    static void CopyPlane(byte* src, int srcStride, byte* dst, int dstStride, int bytesPerRow, int rows)
+    {
+        if (srcStride == dstStride && srcStride == bytesPerRow)
+        {
+            Buffer.MemoryCopy(src, dst, (long)bytesPerRow * rows, (long)bytesPerRow * rows);
+            return;
+        }
+        for (int y = 0; y < rows; y++)
+            Buffer.MemoryCopy(src + (long)y * srcStride, dst + (long)y * dstStride, bytesPerRow, bytesPerRow);
     }
 
     int _lateRun;

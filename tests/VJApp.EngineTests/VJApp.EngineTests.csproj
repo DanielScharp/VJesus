@@ -21,7 +21,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="troca-tamanho.h264;troca-tamanho.ts" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="troca-tamanho.h264;troca-tamanho.ts;nv12-vermelho.avi" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\VJApp\VJApp.csproj" />
