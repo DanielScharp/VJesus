@@ -13,6 +13,7 @@ import { ActiveEffectsBar, EffectChips } from './EffectChips'
 import { LayerSettings, TempoBar } from './Tempo'
 import { LyricsPage } from './LyricsPage'
 import { ProjectMenu } from './ProjectMenu'
+import { ErrorsConsent } from './ErrorsDialog'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { isTyping, matches, setCustom } from './shortcuts'
 import { injectFontFaces } from './fontFaces'
@@ -257,6 +258,7 @@ function App() {
       {shortcutsOpen && <ShortcutsDialog attacks={attacks} onClose={() => setShortcutsOpen(false)} />}
       {error && <div className="error" onClick={() => setError(null)}>{error}</div>}
       {notice && <div className="notice">{notice}</div>}
+      <ErrorsConsent />
 
       {/* no mapeamento as setas e números ajustam pontos: os ataques ficam escondidos para não disparar sem querer */}
       {tab !== 'mapping' && <AttacksBar attacks={attacks} />}

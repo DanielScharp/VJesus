@@ -121,6 +121,7 @@ sealed partial class MainForm
         if (song == null) return;
         var slides = LyricsLibrary.Slides(song.Text);
         if (slides.Count == 0) return;
+        ErrorReports.Note($"letra no ar: \"{song.Title}\" slide {Math.Clamp(slide, 0, slides.Count - 1) + 1}");
         _liveSongId = songId;
         _liveBible = null;
         _liveSlide = Math.Clamp(slide, 0, slides.Count - 1);
