@@ -7,7 +7,7 @@ namespace VJApp.Model;
 
 /// <summary>Tipo de fonte de um clip.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ClipKind>))]
-enum ClipKind { Video, Plasma, TestCard, Camera, Spout, Lyrics, Ndi, Presentation, Web, Screen }
+enum ClipKind { Video, Plasma, TestCard, Camera, Spout, Lyrics, Ndi, Presentation, Web, Screen, Window }
 
 /// <summary>Transição ao trocar o clip de uma layer (a ordem bate com o shader).</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<TransitionType>))]
@@ -105,6 +105,9 @@ sealed class ClipProps
     public float AnchorX { get; set; }
     public float AnchorY { get; set; }
     public List<EffectInstance> Effects { get; set; } = [];
+    /// <summary>Recorte da tela espelhada ou da janela capturada: esquerda, topo, direita, base em fração (null = inteira). Veja <see cref="CaptureCrop"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public float[]? Crop { get; set; }
     /// <summary>Comandos para outros sistemas quando o clip entra no ar ("ma2: Go Executor 1.1"; veja <see cref="OutActions"/>).</summary>
     public List<string>? Actions { get; set; }
 }

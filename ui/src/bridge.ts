@@ -3,9 +3,11 @@ import type { SongKinetic } from './kinetic'
 
 export type Display = { index: number; name: string; width: number; height: number; primary: boolean }
 
-export type ClipKind = 'video' | 'plasma' | 'testCard' | 'camera' | 'spout' | 'lyrics' | 'ndi' | 'presentation' | 'web' | 'screen'
+export type ClipKind = 'video' | 'plasma' | 'testCard' | 'camera' | 'spout' | 'lyrics' | 'ndi' | 'presentation' | 'web' | 'screen' | 'window'
 export type PresentationState = { layer: number; layerName: string; name: string; slide: number; count: number; slides: number; labels: string[]; current: string; images: string[]; black?: boolean }
-export type LiveSources = { cameras: string[]; spout: string[]; ndi?: string[]; ndiAvailable?: boolean; phones?: string[] }
+export type LiveSources = { cameras: string[]; spout: string[]; ndi?: string[]; ndiAvailable?: boolean; phones?: string[]; windows?: OpenWindow[] }
+/** Janela aberta no Windows que dá para capturar (id = "programa|título"). */
+export type OpenWindow = { id: string; app: string; title: string }
 /** Câmera do celular pela rede (Conexões → Câmera do celular). */
 export type PhoneCamInfo = {
   lanUrl: string | null
@@ -19,7 +21,9 @@ export type GeneratorSettings = { type: string; speed: number; intensity: number
 export type ClipProps = { speed: number; fit: 'encaixar' | 'preencher' | 'esticar'; zoom: number; offsetX: number; offsetY: number; volume: number; end: 'repetir' | 'parar' | 'seguir'; next?: ClipNext | null; inPoint?: number; outPoint?: number; rotation?: number; width?: number; height?: number; radius?: number[]; effects: EffectInstance[]
   opacity?: number; blendMode?: BlendMode | null; rotationX?: number; rotationY?: number; anchorX?: number; anchorY?: number
   /** comandos para outros sistemas quando o clip entra no ar: "ma2: Go Executor 1.1", "osc: /cue 1", "midi: nota 60" */
-  actions?: string[] | null }
+  actions?: string[] | null
+  /** recorte da tela espelhada ou da janela: esquerda, topo, direita, base (fração; null = inteira) */
+  crop?: number[] | null }
 /** O que entra quando o vídeo acaba: outro clip (aba, layer, coluna), a próxima coluna ou limpar a layer. */
 export type ClipNext = { action: 'clip' | 'proxima' | 'limpar'; deckId?: string | null; layer: number; column: number }
 /** Posição, tamanho, giro e cantos (px: ↖ ↗ ↘ ↙) da layer inteira. */
@@ -433,6 +437,7 @@ export type UiMessage =
   | { type: 'outTest'; action: string }
   | { type: 'setWeb'; layer: number; column: number; url: string; name?: string }
   | { type: 'setScreen'; layer: number; column: number; display: number }
+  | { type: 'setWindow'; layer: number; column: number; id: string; title: string }
   | { type: 'webShow'; layer: number; column: number }
   | { type: 'holyricsSet'; settings: HolyricsState['settings'] }
   | { type: 'checkRun' | 'checkSearchFolder' }

@@ -82,6 +82,7 @@ function ClipThumb({ clip, thumb }: { clip: Clip; thumb?: string }) {
     return <div className="thumb-lyrics"><span>Aa</span><small>LETRAS</small></div>
   if (clip.kind === 'web') return <div className="thumb-live thumb-web"><span>🌐 PÁGINA</span></div>
   if (clip.kind === 'screen') return <div className="thumb-live thumb-screen"><span>🖥 ESPELHO</span></div>
+  if (clip.kind === 'window') return <div className="thumb-live thumb-screen"><span>🪟 JANELA</span></div>
   if (clip.kind === 'camera' || clip.kind === 'spout' || clip.kind === 'ndi')
     return <div className="thumb-live"><span>{clip.kind === 'camera' ? ['AO VIVO', clip.captureSize, clip.captureFps ? `${clip.captureFps} fps` : null].filter(Boolean).join(' · ') : clip.kind === 'ndi' ? 'NDI AO VIVO' : 'SPOUT AO VIVO'}</span></div>
   return <div className={clip.kind === 'plasma' ? 'thumb-plasma' : 'thumb-testcard'} style={clip.kind === 'plasma' ? genThumbStyle(clip.gen) : undefined} />
@@ -369,6 +370,22 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                     Tela {d.index + 1} · {d.width}×{d.height}{d.primary ? ' (principal)' : ''}
                   </button>
                 ))}
+                <div className="menu-label">Capturar uma janela (Meet, navegador, programa)</div>
+                {!live && <div className="menu-empty">procurando…</div>}
+                {live && !live.windows?.length && <div className="menu-empty">nenhuma janela aberta</div>}
+                {!!live?.windows?.length && (
+                  <div className="menu-windows">
+                    {live.windows.map((w) => (
+                      <button key={'w' + w.id} title={`${w.title} (${w.app}). A janela pode ficar atrás de outras, mas não minimizada.`}
+                        onClick={pick(() => send({ type: 'setWindow', ...cell, id: w.id, title: w.title }))}>
+                        🪟 {w.title} <span className="meta">{w.app}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {(current?.kind === 'screen' || current?.kind === 'window') && (
+                  <button onClick={pick(() => setPropsEdit(cell))} title="Tira as abas do navegador, a barra de tarefas ou o que sobrar em volta">✂ Recortar a imagem… (nas propriedades do clip)</button>
+                )}
                 {current?.kind === 'camera' && (
                   <>
                     <div className="menu-label">Captura: {current.name}</div>

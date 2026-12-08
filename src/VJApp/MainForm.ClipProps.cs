@@ -41,6 +41,7 @@ sealed partial class MainForm
         slot.ClipExtra = new Engine.ClipExtra(Math.Clamp(p.Opacity, 0, 1), Math.Clamp(p.RotationX, -89, 89), Math.Clamp(p.RotationY, -89, 89), Math.Clamp(p.AnchorX, -8000, 8000), Math.Clamp(p.AnchorY, -8000, 8000));
         slot.ClipBlend = p.BlendMode != null && Enum.TryParse<BlendMode>(p.BlendMode, true, out var bm) ? (int)bm : -1;
         slot.ClipEffects = [.. p.Effects.Select(GetRun)];
+        if (_captures.TryGetValue(layer, out var capture)) capture.Crop = CaptureCrop.Normalize(p.Crop); // na hora, sem reabrir
         if (_players[layer] is { } player)
         {
             player.Speed = Math.Clamp(p.Speed, 0.05f, 8);

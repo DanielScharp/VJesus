@@ -2,6 +2,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
+using VJApp.Model;
 
 namespace VJApp.Engine;
 
@@ -30,32 +31,77 @@ class FrameFeedSource : ILiveSource
     /// <summary>Chamado ao liberar (fechar a janela da página, parar a captura).</summary>
     public Action? OnDispose;
 
+    /// <summary>Recorte (esquerda, topo, direita, base em fração; null = imagem inteira). Pode mudar a qualquer momento.</summary>
+    public volatile float[]? Crop;
+
     public void Push(byte[] bgra, int width, int height)
     {
         lock (_lock) { _pixels = bgra; _w = width; _h = height; _fresh = true; }
     }
 
+    byte[]? _back;
+
+    /// <summary>
+    /// Copia uma imagem BGRA (linha a linha, com o recorte) para o próximo quadro. Reaproveita dois buffers
+    /// (sem criar 8 MB novos a cada quadro, o que pesava no coletor de lixo dos PCs fracos).
+    /// </summary>
+    protected void PushRows(IntPtr scan0, int stride, int width, int height)
+    {
+        var (x, y, w, h) = CaptureCrop.Apply(width, height, Crop);
+        if (w <= 0 || h <= 0) return;
+        int size = w * h * 4;
+        var buf = _back is { } b && b.Length == size ? b : new byte[size];
+        for (int row = 0; row < h; row++)
+            System.Runtime.InteropServices.Marshal.Copy(scan0 + (y + row) * stride + x * 4, buf, row * w * 4, w * 4);
+        lock (_lock)
+        {
+            _back = _pixels; // o quadro anterior já subiu (ou foi pulado): vira o buffer do próximo
+            _pixels = buf; _w = w; _h = h; _fresh = true;
+        }
+    }
+
     public virtual void Update(ID3D11Device device, ID3D11DeviceContext ctx)
     {
-        byte[] px; int w, h;
+        // sobe dentro do lock: quem entrega quadros reaproveita o buffer anterior (PushRows)
         lock (_lock)
         {
             if (!_fresh || _pixels == null) return;
             _fresh = false;
-            px = _pixels; w = _w; h = _h;
+            int w = _w, h = _h;
+            if (_texture == null || w != _width || h != _height)
+            {
+                _srv?.Dispose(); _texture?.Dispose();
+                _width = w; _height = h;
+                _texture = device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8X8_UNorm, (uint)w, (uint)h, 1, 1,
+                    BindFlags.ShaderResource, ResourceUsage.Default, CpuAccessFlags.None));
+                _srv = device.CreateShaderResourceView(_texture);
+            }
+            unsafe
+            {
+                fixed (byte* p = _pixels) ctx.UpdateSubresource(_texture, 0, null, (IntPtr)p, (uint)(w * 4), 0);
+            }
         }
-        if (_texture == null || w != _width || h != _height)
+    }
+
+    /// <summary>
+    /// Copia a textura capturada (inteira ou só o recorte) para uma textura nossa, criada no tamanho certo.
+    /// Fica tudo na placa de vídeo: nada passa pelo processador.
+    /// </summary>
+    internal static void CopyCropped(ID3D11Device device, ID3D11DeviceContext ctx, ID3D11Texture2D src, int srcW, int srcH, Format format,
+        ref ID3D11Texture2D? dst, ref ID3D11ShaderResourceView? dstSrv, ref int dstW, ref int dstH, float[]? crop)
+    {
+        var (x, y, w, h) = CaptureCrop.Apply(srcW, srcH, crop);
+        if (w <= 0 || h <= 0) return;
+        if (dst == null || w != dstW || h != dstH || dst.Description.Format != format)
         {
-            _srv?.Dispose(); _texture?.Dispose();
-            _width = w; _height = h;
-            _texture = device.CreateTexture2D(new Texture2DDescription(Format.B8G8R8X8_UNorm, (uint)w, (uint)h, 1, 1,
+            dstSrv?.Dispose(); dst?.Dispose();
+            dstW = w; dstH = h;
+            dst = device.CreateTexture2D(new Texture2DDescription(format, (uint)w, (uint)h, 1, 1,
                 BindFlags.ShaderResource, ResourceUsage.Default, CpuAccessFlags.None));
-            _srv = device.CreateShaderResourceView(_texture);
+            dstSrv = device.CreateShaderResourceView(dst);
         }
-        unsafe
-        {
-            fixed (byte* p = px) ctx.UpdateSubresource(_texture, 0, null, (IntPtr)p, (uint)(w * 4), 0);
-        }
+        if (x == 0 && y == 0 && w == srcW && h == srcH) ctx.CopyResource(dst, src);
+        else ctx.CopySubresourceRegion(dst, 0, 0, 0, 0, src, 0, new Vortice.Mathematics.Box(x, y, 0, x + w, y + h, 1));
     }
 
     public virtual void Dispose()
@@ -105,15 +151,7 @@ sealed class ScreenSource(int display) : FrameFeedSource
         {
             using var tex = res!.QueryInterface<ID3D11Texture2D>();
             var d = tex.Description;
-            if (_dupTexture == null || d.Width != _dupW || d.Height != _dupH)
-            {
-                _dupSrv?.Dispose(); _dupTexture?.Dispose();
-                _dupW = (int)d.Width; _dupH = (int)d.Height;
-                _dupTexture = device.CreateTexture2D(new Texture2DDescription(d.Format, d.Width, d.Height, 1, 1,
-                    BindFlags.ShaderResource, ResourceUsage.Default, CpuAccessFlags.None));
-                _dupSrv = device.CreateShaderResourceView(_dupTexture);
-            }
-            ctx.CopyResource(_dupTexture, tex);
+            CopyCropped(device, ctx, tex, (int)d.Width, (int)d.Height, d.Format, ref _dupTexture, ref _dupSrv, ref _dupW, ref _dupH, Crop);
         }
         finally
         {
@@ -163,11 +201,8 @@ sealed class ScreenSource(int display) : FrameFeedSource
                 {
                     g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
                     var data = bmp.LockBits(new Rectangle(Point.Empty, bounds.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-                    var px = new byte[bounds.Width * bounds.Height * 4];
-                    for (int y = 0; y < bounds.Height; y++)
-                        System.Runtime.InteropServices.Marshal.Copy(data.Scan0 + y * data.Stride, px, y * bounds.Width * 4, bounds.Width * 4);
-                    bmp.UnlockBits(data);
-                    Push(px, bounds.Width, bounds.Height);
+                    try { PushRows(data.Scan0, data.Stride, bounds.Width, bounds.Height); }
+                    finally { bmp.UnlockBits(data); }
                 }
                 catch { }
                 int wait = 50 - (int)(_clock.Elapsed.TotalMilliseconds - t0);
