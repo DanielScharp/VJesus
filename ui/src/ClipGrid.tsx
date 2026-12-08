@@ -2,6 +2,8 @@ import { MEDIA_MIME } from './MediaLibrary'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { KineticVideoEditor } from './KineticVideoEditor'
 import { ClipViewer } from './ClipViewer'
+import { QrDialog } from './QrDialog'
+import type { QrSettings } from './qr'
 import type { KProject } from './kinetic'
 import { EffectChips, type ToggleEffect } from './EffectChips'
 import { DEFAULT_GEN, GeneratorPanel, genThumbStyle } from './GeneratorPanel'
@@ -114,6 +116,7 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
   const [genEdit, setGenEdit] = useState<{ layer: number; column: number; gen: GeneratorSettings | null } | null>(null)
   const [propsEdit, setPropsEdit] = useState<{ layer: number; column: number } | null>(null)
   const [viewing, setViewing] = useState<{ layer: number; column: number } | null>(null)
+  const [qrEdit, setQrEdit] = useState<{ layer: number; column: number; qr: QrSettings | null } | null>(null)
   // um painel de propriedades só: se sobrar alguma cópia antiga na tela (o React perdeu a referência), tira
   const propsRef = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
@@ -344,6 +347,7 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                 {clipboard && <button onClick={pick(() => send({ type: 'clipPaste', ...cell }))} title={menu.filled ? 'Troca este clip pela cópia (Ctrl+Z volta o que estava aqui)' : 'Põe aqui uma cópia do clip copiado, com as mesmas cores, propriedades e efeitos'}>📌 Colar “{clipboard.name}”{menu.filled ? ' aqui (substitui)' : ''} <kbd>{keysOf('clips.colar').map(comboLabel).join(' · ')}</kbd></button>}
                 {menu.filled && <button onClick={pick(() => send({ type: 'clipDuplicate', ...cell }))} title="Cria uma cópia na próxima célula vazia à direita, nesta layer. Dica: segure Ctrl e arraste um clip para duplicar onde quiser">⧉ Duplicar ao lado</button>}
                 {menu.viewable && <button onClick={pick(() => setViewing(cell))} title="Mostra o conteúdo só aqui no seu monitor, sem mandar para os telões">👁 Ver (só aqui, sem ir para o telão)</button>}
+                {current?.qr && <button onClick={pick(() => setQrEdit({ ...cell, qr: current.qr ?? null }))} title="Muda o conteúdo, as cores ou a legenda; o tamanho e a posição no telão continuam">✏️ Editar QR code…</button>}
                 {menu.filled && <button onClick={pick(() => setPropsEdit(cell))}>Propriedades do clip… (velocidade, tamanho, efeitos)</button>}
                 {current?.kind === 'plasma' && <button onClick={pick(() => setGenEdit({ ...cell, gen: current.gen ?? null }))}>Ajustar fundo animado…</button>}
                 {menu.filled && <div className="menu-label">Trocar por</div>}
@@ -356,6 +360,7 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                 {current?.path && /[\\/]animacoes[\\/]/i.test(current.path) && (
                   <button onClick={pick(() => send({ type: 'kineticOpen', ...cell }))}>✏️ Editar esta animação de letra…</button>
                 )}
+                <button onClick={pick(() => setQrEdit({ ...cell, qr: null }))} title="Pix para a oferta, link do site ou formulário, Wi-Fi dos visitantes, WhatsApp ou texto">▦ QR code (Pix, link, Wi-Fi…)…</button>
                 <button onClick={pick(() => {
                   const url = window.prompt('Endereço da página (ex.: youtube.com/..., placar, site da igreja):', current?.kind === 'web' ? current.path ?? '' : 'https://')
                   if (url && url.trim() && url.trim() !== 'https://') send({ type: 'setWeb', ...cell, url: url.trim() })
@@ -429,6 +434,7 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
           muted={!!comp.layers[propsEdit.layer].muted} onMute={(m) => onLayerChange(propsEdit.layer, { muted: m })} comp={comp} sectionRef={propsRef} />
       )}
 
+      {qrEdit && <QrDialog key={qrEdit.layer + ':' + qrEdit.column} layer={qrEdit.layer} column={qrEdit.column} initial={qrEdit.qr} onClose={() => setQrEdit(null)} />}
       {viewing && <ClipViewer layer={viewing.layer} column={viewing.column} onClose={() => setViewing(null)} />}
       {kinetic && (
         <KineticVideoEditor key={kinetic.layer + ':' + kinetic.column} layer={kinetic.layer} column={kinetic.column} initial={kinetic.project} fonts={fonts} onClose={() => setKinetic(null)} />

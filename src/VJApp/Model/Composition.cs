@@ -51,6 +51,12 @@ sealed class Clip
     public ClipProps? Props { get; set; }
     /// <summary>Fundo gerado (Plasma): tipo, cores e movimento. null = arco-íris clássico.</summary>
     public GeneratorSettings? Gen { get; set; }
+    /// <summary>
+    /// QR code criado no VJesus (o clip é a imagem PNG gerada): o conteúdo e as cores, para "Editar QR code…"
+    /// refazer a imagem. Os campos são os do editor da interface (qr.ts).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public System.Text.Json.Nodes.JsonObject? Qr { get; set; }
     /// <summary>Câmera/placa de captura: resolução pedida (ex.: "1920x1080"; null = a padrão do aparelho).</summary>
     public string? CaptureSize { get; set; }
     /// <summary>Câmera/placa de captura: quadros por segundo pedidos (null = padrão).</summary>
