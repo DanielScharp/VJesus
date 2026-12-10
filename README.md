@@ -129,7 +129,13 @@ Endereços (índices começam em 1):
 
 ## Spout e NDI
 
-No painel "Spout e NDI": a composição 1920×1080 vai como sender **Spout** (OBS com plugin Spout, Resolume, TouchDesigner…) e/ou fonte **NDI** a 30 fps (OBS com plugin NDI, vMix, Studio Monitor). O NDI usa o NDI Runtime instalado no Windows (gratuito, ndi.video/tools); para testes dá para apontar `VJ_NDI_DLL` para a DLL.
+No painel "Spout e NDI" (Conexões → Saída) você monta uma lista de envios, até 6, todos ao mesmo tempo. Cada envio é um sender **Spout** (OBS com plugin Spout2, Resolume, TouchDesigner…; mesmo PC, direto da placa de vídeo) ou uma fonte **NDI** a 30 fps (OBS com DistroAV, vMix, Studio Monitor), e escolhe o que manda:
+
+- **Tudo (igual ao telão)**: a composição final, com efeitos do master, avisos e contagem.
+- **Só a letra**: só as layers que estão tocando letra, com **fundo transparente** (alfa), para o OBS pôr a letra por cima da câmera. Sai igual ao telão: fonte, caixa e animações.
+- **Layers escolhidas**: só as layers marcadas (ou as de um grupo do mapeamento), como uma tela à parte; o fundo pode ser preto ou transparente.
+
+"Só a letra" e "Layers escolhidas" montam uma composição a mais só enquanto estão ligados. Em PC fraco, prefira Spout: cada envio NDI copia a imagem da placa de vídeo para o processador. O NDI usa o NDI Runtime instalado no Windows (gratuito, ndi.video/tools); para testes dá para apontar `VJ_NDI_DLL` para a DLL.
 
 ## OBS
 
@@ -137,6 +143,8 @@ No painel "Spout e NDI": a composição 1920×1080 vai como sender **Spout** (OB
 1. Sem instalar nada: no OBS, *Fonte → Captura de jogo* (ou *Captura de janela*) e escolha a janela "VJesus - Tela 1".
 2. Spout (melhor qualidade, sem depender da janela): instale o plugin gratuito **OBS Spout2** (Off World Live), ligue **Spout** no painel "Spout e NDI" do VJesus e, no OBS, adicione a fonte *Spout2 Capture* → "VJesus".
 3. NDI (pela rede, outro PC): NDI Runtime + plugin **DistroAV** no OBS; ligue **NDI** no VJesus.
+
+Letra por cima da câmera na transmissão: adicione o envio **Só a letra** (Spout, fundo transparente) e, no OBS, uma fonte *Spout2 Capture* acima da câmera. Se a borda da letra ficar escura ou com halo, troque o *Composite mode* da fonte Spout2 no OBS.
 
 **OBS → VJesus** (escolha um):
 1. Câmera Virtual (já vem no OBS): no OBS clique em **Iniciar câmera virtual**; no VJesus, numa célula vazia, *Entrada ao vivo → Câmera: OBS Virtual Camera*. O clip fica tentando até o OBS começar a mandar imagem.

@@ -457,6 +457,23 @@ float4 PSBlend(VSOut i) : SV_Target
     return float4(saturate(lerp(base, mixed, Opacity * saturate(src.a))), 1);
 }
 
+// igual ao PSBlend, mas guardando o canal alfa (fundo transparente): envios Spout/NDI só da letra ou de layers
+// escolhidas, para o OBS sobrepor. Resultado com alfa "reto" (não pré-multiplicado), como Spout e NDI esperam.
+float4 PSBlendAlpha(VSOut i) : SV_Target
+{
+    float4 base = Tex0.SampleLevel(LinearClamp, i.uv, 0);
+    float2 size = LayerScaleX == 0 && LayerScaleY == 0 ? float2(1, 1) : max(abs(float2(LayerScaleX, LayerScaleY)), 0.01);
+    float2 luv = untransform(i.uv, float2(LayerX, LayerY), LayerRotation, size);
+    float4 src = any(luv < 0) || any(luv > 1) ? float4(0, 0, 0, 0) : Tex1.SampleLevel(LinearClamp, luv, 0);
+    src.a *= roundedMask(luv * Resolution * size, Resolution * size, LayerRadius);
+    float a = saturate(Opacity * saturate(src.a));
+    // onde ainda não há nada embaixo, o modo de mistura não tem com o que misturar: fica a cor da layer
+    float3 col = lerp(src.rgb, blend(base.rgb, src.rgb, (int)Blend), base.a);
+    float outA = a + base.a * (1 - a);
+    float3 rgb = outA > 0.0001 ? (col * a + base.rgb * base.a * (1 - a)) / outA : float3(0, 0, 0);
+    return float4(saturate(rgb), outA);
+}
+
 // ---------- saída: slices do mapeamento ----------
 
 struct SliceIn

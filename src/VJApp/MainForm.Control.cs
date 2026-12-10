@@ -23,51 +23,63 @@ sealed partial class MainForm
 
     // ---------------- Spout / NDI ----------------
 
-    sealed class StreamSettings
-    {
-        public string? Spout { get; set; }
-        public string? Ndi { get; set; }
-    }
-
     static string StreamSettingsPath => Path.Combine(AppDataDir, "streaming.json");
-    StreamSettings _stream = new();
-    (string? Spout, string? Ndi) _streamActive;
+    List<StreamSend> _sends = [];
+    string[] _sendsActive = [];
 
     void StartStreaming()
     {
-        try
-        {
-            if (File.Exists(StreamSettingsPath))
-                _stream = JsonSerializer.Deserialize<StreamSettings>(File.ReadAllText(StreamSettingsPath)) ?? new();
-        }
-        catch { }
-        _renderer!.StreamState += (spout, ndi) => BeginInvoke(() => { _streamActive = (spout, ndi); SendStreaming(); });
-        _renderer.StreamError += (what, msg) => BeginInvoke(() =>
-        {
-            if (what == "NDI") _stream.Ndi = null; else _stream.Spout = null;
-            SaveStreamSettings();
-            Send(new { type = "error", message = $"{what}: {msg}" });
-        });
-        _renderer.SetStreaming(_stream.Spout, _stream.Ndi);
+        _sends = StreamSettings.Load(StreamSettingsPath).Sends ?? [];
+        HookStreaming(_renderer!);
     }
 
-    void SetStreaming(string? spout, string? ndi)
+    /// <summary>Liga os eventos dos envios e manda a lista atual para o motor (também quando o motor é recriado).</summary>
+    void HookStreaming(Engine.Renderer r)
     {
-        _stream = new StreamSettings { Spout = spout, Ndi = ndi };
+        r.StreamState += ids => BeginInvoke(() => { _sendsActive = ids; SendStreaming(); });
+        r.StreamError += (id, msg) => BeginInvoke(() =>
+        {
+            var send = _sends.Find(s => s.Id == id);
+            if (send != null) send.Enabled = false;
+            SaveStreamSettings();
+            SendStreaming();
+            Send(new { type = "error", message = $"{(send?.Protocol == "ndi" ? "NDI" : "Spout")} \"{send?.Name}\": {msg}" });
+        });
+        r.SetStreaming(StreamSpecs());
+    }
+
+    Engine.StreamSendSpec[] StreamSpecs() => [.. _sends.Where(s => s.Enabled).Select(s => new Engine.StreamSendSpec(
+        s.Id, s.Protocol == "ndi", s.Name,
+        s.Source switch { StreamSend.SourceLyrics => Engine.StreamSource.Lyrics, StreamSend.SourceLayers => Engine.StreamSource.Layers, _ => Engine.StreamSource.All },
+        [.. s.Layers], s.Transparent))];
+
+    void SetStreaming(JsonNode? sends)
+    {
+        List<StreamSend>? list = null;
+        try { list = sends.Deserialize<List<StreamSend>>(JsonRead); } catch { }
+        _sends = StreamSettings.Normalize(list, _comp.Layers.Count);
         SaveStreamSettings();
-        _renderer?.SetStreaming(spout, ndi);
+        _renderer?.SetStreaming(StreamSpecs());
+        SendStreaming();
     }
 
     void SaveStreamSettings()
     {
-        SafeFile.WriteAllText(StreamSettingsPath, JsonSerializer.Serialize(_stream));
+        SafeFile.WriteAllText(StreamSettingsPath, JsonSerializer.Serialize(new StreamSettings { Sends = _sends }));
     }
+
+    /// <summary>Nomes dos nossos próprios envios Spout/NDI (para não aparecerem como entrada nas fontes ao vivo).</summary>
+    IEnumerable<string> OwnSendNames(string protocol) =>
+        _sends.Where(s => s.Protocol == protocol && _sendsActive.Contains(s.Id)).Select(s => s.Name);
 
     void SendStreaming() => Send(new
     {
         type = "streaming",
-        spout = _streamActive.Spout,
-        ndi = _streamActive.Ndi,
+        sends = _sends.Select(s => new
+        {
+            id = s.Id, enabled = s.Enabled, protocol = s.Protocol, name = s.Name, source = s.Source,
+            layers = s.Layers, transparent = s.Transparent, active = _sendsActive.Contains(s.Id),
+        }),
         ndiAvailable = Engine.NdiSender.FindRuntime() != null,
     });
 

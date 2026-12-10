@@ -251,7 +251,7 @@ function App() {
       <MidiLearnLayer info={control} learn={learn} onLearn={startLearn} />
       {connOpen && createPortal(
         <div className="modal-back" onMouseDown={() => setConnOpen(false)}>
-          <ConnectionsDialog control={control} streaming={streaming} learn={learn} onLearn={startLearn} onClose={() => setConnOpen(false)} />
+          <ConnectionsDialog control={control} streaming={streaming} layerNames={comp?.layers.map((l) => l.name) ?? []} groups={mapping?.groups ?? []} learn={learn} onLearn={startLearn} onClose={() => setConnOpen(false)} />
         </div>,
         document.body,
       )}

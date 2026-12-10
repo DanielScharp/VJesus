@@ -160,7 +160,7 @@ sealed partial class Renderer : IDisposable
     ID3D11Device? _device;
     ID3D11DeviceContext? _ctx;
     ID3D11VertexShader? _vs;
-    ID3D11PixelShader? _psSource, _psBlend, _psTransition;
+    ID3D11PixelShader? _psSource, _psBlend, _psBlendAlpha, _psTransition;
     ID3D11Buffer? _frameCb, _layerCb, _effectCb, _genCb;
     ID3D11SamplerState? _sampler;
     readonly RenderTexture?[] _comp = new RenderTexture?[2];  // composição (ping-pong)
@@ -252,6 +252,7 @@ sealed partial class Renderer : IDisposable
         _vs = _device.CreateVertexShader(ShaderCache.Compile(src, "VSMain", path, _vsProfile).Span);
         _psSource = _device.CreatePixelShader(ShaderCache.Compile(src, "PSSource", path, _psProfile).Span);
         _psBlend = _device.CreatePixelShader(ShaderCache.Compile(src, "PSBlend", path, _psProfile).Span);
+        _psBlendAlpha = _device.CreatePixelShader(ShaderCache.Compile(src, "PSBlendAlpha", path, _psProfile).Span);
         _psTransition = _device.CreatePixelShader(ShaderCache.Compile(src, "PSTransition", path, _psProfile).Span);
 
         _frameCb = CreateCb<FrameParams>();
@@ -346,7 +347,7 @@ sealed partial class Renderer : IDisposable
         {
             "720" => true,
             "1080" => false,
-            _ => LowEnd || (_outputs.Count > 0 && _wantSpout == null && _wantNdi == null
+            _ => LowEnd || (_outputs.Count > 0 && _wantSends.Length == 0
                             && _outputs.All(o => o.Width <= 1280 && o.Height <= 720)),
         };
         return small ? (1280, 720) : (CompWidth, CompHeight);
@@ -690,13 +691,14 @@ sealed partial class Renderer : IDisposable
     /// <summary>
     /// Monta uma composição em <paramref name="pair"/>; retorna o índice da textura com o resultado.
     /// A principal (main) tem todas as layers, efeitos do master e test card; a do retorno só as layers marcadas.
+    /// Com <paramref name="transparent"/> o fundo fica transparente e o resultado leva o canal alfa (envio só da letra para o OBS).
     /// </summary>
-    int Compose(float time, RenderTexture?[] pair, Func<LayerSlot, bool> include, bool main)
+    int Compose(float time, RenderTexture?[] pair, Func<LayerSlot, bool> include, bool main, bool transparent = false)
     {
         var ctx = _ctx!;
         int cur = 0;
         if (main) _usedThisFrame.Clear();
-        ctx.ClearRenderTargetView(pair[cur]!.Rtv, new Color4(0, 0, 0, 1));
+        ctx.ClearRenderTargetView(pair[cur]!.Rtv, new Color4(0, 0, 0, transparent ? 0 : 1));
         SetFrameParams(CompWidth, CompHeight, time);
         ctx.RSSetViewport(new Viewport(_rw, _rh));
 
@@ -741,7 +743,7 @@ sealed partial class Renderer : IDisposable
             };
             ctx.UpdateSubresource(in blend, _layerCb!);
             int next = 1 - cur;
-            Pass(_psBlend!, pair[next]!.Rtv, pair[cur]!.Srv, _work[w]!.Srv);
+            Pass(transparent ? _psBlendAlpha! : _psBlend!, pair[next]!.Rtv, pair[cur]!.Srv, _work[w]!.Srv);
             cur = next;
         }
         if (!main) return cur;
@@ -861,7 +863,7 @@ sealed partial class Renderer : IDisposable
             UpdatePanicMedia(now);
             DrawOverlay(_comp[result]!, now, time);
 
-            SendStreams(_comp[result]!);
+            SendStreams(_comp[result]!, time);
             long p2 = Stopwatch.GetTimestamp();
             UpdatePreview(_comp[result]!, time);
             UpdateStageFeed(_comp[result]!, time);
@@ -914,6 +916,7 @@ sealed partial class Renderer : IDisposable
         _effectCb?.Dispose();
         _psSource?.Dispose();
         _psBlend?.Dispose();
+        _psBlendAlpha?.Dispose();
         _psTransition?.Dispose();
         DisposeStreams();
         DisposeGroups();
