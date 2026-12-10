@@ -465,6 +465,10 @@ sealed partial class MainForm : Form
                 CompositionChanged();
                 break;
             }
+
+            case "setQrCode":
+                SetQrCode(L(), C(), msg);
+                break;
             case "webShow":
                 if (_webPages.TryGetValue(L(), out var page)) page.Show();
                 break;

@@ -1,4 +1,5 @@
 import type { SongKinetic } from './kinetic'
+import type { QrSettings } from './qr'
 // Ponte UI <-> motor C#. Dentro do app usa o WebView2; no navegador comum só registra no console.
 
 export type Display = { index: number; name: string; width: number; height: number; primary: boolean }
@@ -28,7 +29,7 @@ export type ClipProps = { speed: number; fit: 'encaixar' | 'preencher' | 'estica
 export type ClipNext = { action: 'clip' | 'proxima' | 'limpar'; deckId?: string | null; layer: number; column: number }
 /** Posição, tamanho, giro e cantos (px: ↖ ↗ ↘ ↙) da layer inteira. */
 export type LayerTransform = { x: number; y: number; scale: number; width: number; height: number; rotation: number; radius: number[] }
-export type Clip = { id?: string | null; kind: ClipKind; path: string | null; name: string; captureSize?: string | null; captureFps?: number | null; gen?: GeneratorSettings | null; props?: ClipProps | null; duration?: number | null; sourceWidth?: number | null; sourceHeight?: number | null }
+export type Clip = { id?: string | null; kind: ClipKind; path: string | null; name: string; captureSize?: string | null; captureFps?: number | null; gen?: GeneratorSettings | null; props?: ClipProps | null; duration?: number | null; sourceWidth?: number | null; sourceHeight?: number | null; qr?: QrSettings | null }
 
 export const BLEND_MODES = ['normal', 'add', 'multiply', 'screen', 'overlay', 'difference', 'lighten', 'darken', 'subtract', 'exclusion', 'hardLight', 'softLight', 'colorDodge', 'colorBurn', 'linearLight', 'divide', 'hue', 'saturation', 'color', 'luminosity'] as const
 export type BlendMode = (typeof BLEND_MODES)[number]
@@ -439,6 +440,7 @@ export type UiMessage =
   | { type: 'setScreen'; layer: number; column: number; display: number }
   | { type: 'setWindow'; layer: number; column: number; id: string; title: string }
   | { type: 'webShow'; layer: number; column: number }
+  | { type: 'setQrCode'; layer: number; column: number; png: string; name: string; qr: QrSettings }
   | { type: 'holyricsSet'; settings: HolyricsState['settings'] }
   | { type: 'checkRun' | 'checkSearchFolder' }
   | { type: 'checkRelink'; path: string }
