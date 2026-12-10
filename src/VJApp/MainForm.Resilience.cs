@@ -79,6 +79,7 @@ sealed partial class MainForm
         try { old.Dispose(); } catch (Exception ex) { Program.LogError("motor (liberar)", ex); }
         for (int i = 0; i < _players.Length; i++) _players[i] = null; // eram do motor antigo (já liberados)
         _webPages.Clear();
+        _captures.Clear();
         foreach (var layer in _comp.Layers) { layer.PlayingClip = null; layer.Active = -1; }
 
         // 3) motor novo, com tudo o que o antigo tinha

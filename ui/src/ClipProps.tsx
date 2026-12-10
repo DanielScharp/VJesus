@@ -189,7 +189,7 @@ export function ClipPropsPanel({ clip, layer, column, playing, library, onClose,
           <h2>Propriedades do clip: <span className="fx-target">{name}</span> <span className="meta">· layer {layer + 1}, coluna {column + 1}{playing ? ' · no ar' : ' · não está tocando'}</span></h2>
           {(clip.kind === 'video' || clip.kind === 'presentation') && clip.path && <button className="small" onClick={() => setViewing(true)} title="Mostra o conteúdo só aqui no seu monitor, sem mandar para os telões">👁 Ver</button>}
           {!playing && <button className="small" onClick={() => send({ type: 'trigger', layer, column })} title="Toca este clip no telão">Tocar no telão</button>}
-          <button className="small" onClick={() => { update({ ...DEFAULT_PROPS, effects: p.effects, actions: p.actions }) }} title="Volta velocidade, ajuste, posição, volume e fim ao padrão">Padrão</button>
+          <button className="small" onClick={() => { update({ ...DEFAULT_PROPS, effects: p.effects, actions: p.actions, crop: p.crop }) }} title="Volta velocidade, ajuste, posição, volume e fim ao padrão">Padrão</button>
           <button className="small" onClick={onClose}>Fechar</button>
         </div>
         <label className="clip-props-name">Nome
@@ -232,6 +232,7 @@ export function ClipPropsPanel({ clip, layer, column, playing, library, onClose,
             {hasPicture && (
               <>
                 {clip.kind === 'lyrics' && <p className="meta prop-note">Vale só para este clip Letras: outro clip Letras no grid (em outra layer ou coluna) pode ter posição, escala e giro diferentes.</p>}
+                {(clip.kind === 'screen' || clip.kind === 'window') && <CropSection crop={p.crop} onChange={(crop) => update({ crop })} />}
                 <TransformSection p={p} clip={clip} update={update} showFit={fitMatters} />
                 <PropGroup title="Cantos arredondados"><CornerControls radius={p.radius ?? [0, 0, 0, 0]} onChange={(r) => update({ radius: r })} /></PropGroup>
                 <div className="row chips">
@@ -282,6 +283,31 @@ function PropRow({ label, value, step = 1, min, max, unit, onChange, title, rang
       <input className="prop-slider" type="range" min={lo} max={hi} step={(hi - lo) / 1000} value={Math.min(hi, Math.max(lo, value))}
         onChange={(e) => onChange(clampV(Math.round(Number(e.target.value) * 10) / 10))} onDoubleClick={() => onChange(clampV((lo + hi) / 2))} />
     </div>
+  )
+}
+
+/** Recorte da tela espelhada ou da janela capturada (ex.: tirar as abas do navegador do Meet). Muda na hora, sem reabrir. */
+function CropSection({ crop, onChange }: { crop?: number[] | null; onChange: (crop: number[] | null) => void }) {
+  const c = crop && crop.length >= 4 ? crop : [0, 0, 0, 0]
+  const pct = (i: number) => Math.round(c[i] * 1000) / 10
+  const set = (i: number, v: number) => {
+    const next = c.map((x, j) => (j === i ? Math.min(45, Math.max(0, v)) / 100 : x))
+    onChange(next.every((x) => x === 0) ? null : next)
+  }
+  const sides = ['Esquerda', 'Topo', 'Direita', 'Base']
+  return (
+    <PropGroup title={`Recorte da captura${crop ? ' · ligado' : ''}`}>
+      {sides.map((label, i) => (
+        <PropRow key={label} label={label} unit="%" value={pct(i)} step={0.5} min={0} max={45} range={[0, 45]} onChange={(v) => set(i, v)}
+          title="Quanto tirar deste lado da imagem capturada" />
+      ))}
+      <div className="row chips">
+        <button className="small" title="Tira a barra de abas e de endereço do navegador (bom para o Meet em janela)" onClick={() => onChange([0, 0.11, 0, 0])}>Sem as abas do navegador</button>
+        <button className="small" title="Tira a barra de tarefas do Windows (embaixo)" onClick={() => onChange([0, 0, 0, 0.045])}>Sem a barra de tarefas</button>
+        <button className="small" onClick={() => onChange(null)}>Sem recorte</button>
+      </div>
+      <p className="meta">Para encher o telão depois de recortar, use “Preencher” no ajuste abaixo.</p>
+    </PropGroup>
   )
 }
 
