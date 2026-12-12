@@ -171,8 +171,10 @@ sealed partial class MainForm : Form
                 if (StartupProject is { } startup)
                 {
                     StartupProject = null; // VJesus.exe "show.vjproj" (duplo clique no arquivo)
+                    _startupSyncDone = true; // o projeto pedido é aberto do arquivo, então já vem atualizado
                     BeginInvoke(() => OpenProjectFile(startup));
                 }
+                else BeginInvoke(SyncProjectOnStartup); // o projeto foi salvo no outro computador (Drive)? abre a versão nova
                 BeginInvoke(() => RemoveMissingClips(notify: true)); // clips sem arquivo saem do grid
                 Send(new
                 {
@@ -1059,6 +1061,7 @@ sealed partial class MainForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         SaveLyricsNow(wait: true); // a última edição de letra não pode ficar só na memória
+        SaveProjectOnClose();      // e a do projeto também (o outro computador recebe pelo Drive)
         _playbackTimer.Stop();
         KeepAwake(false);
         EndSession();
