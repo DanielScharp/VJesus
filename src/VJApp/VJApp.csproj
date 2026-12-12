@@ -6,7 +6,10 @@
     <Product>VJesus</Product>
     <ApplicationIcon>vjesus.ico</ApplicationIcon>
     <RootNamespace>VJApp</RootNamespace>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- versão do Windows no nome: traz a captura de janelas do Windows (Windows.Graphics.Capture).
+         O programa continua abrindo em Windows mais antigos: lá a captura de janela usa a cópia pelo Windows. -->
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>

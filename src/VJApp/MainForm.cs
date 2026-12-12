@@ -366,12 +366,13 @@ sealed partial class MainForm : Form
                     var cameras = VideoPlayer.ListCameras();
                     var spout = SpoutReceiver.ListSenders().Where(n => !ownSpout.Contains(n)).ToList();
                     var phones = _phones.List().Select(p => p.Name).ToList();
-                    Send(new { type = "liveSources", cameras, spout, ndi = new List<string>(), ndiAvailable = NdiReceiver.Available, phones });
+                    var windows = ListWindows();
+                    Send(new { type = "liveSources", cameras, spout, ndi = new List<string>(), ndiAvailable = NdiReceiver.Available, phones, windows });
                     // NDI demora um pouco para achar as fontes da rede: manda de novo quando chegar
                     if (NdiReceiver.Available)
                     {
                         var ndi = NdiReceiver.ListSources().Where(n => !ownNdi.Contains(n.Split('(').Last().TrimEnd(')'))).ToList();
-                        Send(new { type = "liveSources", cameras, spout, ndi, ndiAvailable = true, phones });
+                        Send(new { type = "liveSources", cameras, spout, ndi, ndiAvailable = true, phones, windows });
                     }
                 });
                 break;
@@ -458,6 +459,18 @@ sealed partial class MainForm : Form
                 CompositionChanged();
                 break;
             }
+            case "setWindow":
+            {
+                // janela de outro programa (Meet no navegador, PowerPoint...): guarda programa e título para achar de novo
+                string id = (string?)msg["id"] ?? "";
+                if (id.Length == 0) break;
+                string title = (string?)msg["title"] ?? WindowMatch.ParseId(id).Title;
+                _comp.Layers[L()].Clips[C()] = new Clip { Kind = ClipKind.Window, Path = id, Name = WindowMatch.ClipName(title) };
+                if (_comp.ActiveHere(_comp.Layers[L()]) == C()) Retrigger(L(), C());
+                CompositionChanged();
+                break;
+            }
+
             case "setQrCode":
                 SetQrCode(L(), C(), msg);
                 break;
@@ -610,6 +623,7 @@ sealed partial class MainForm : Form
         deckId ??= _comp.Current.Id;
         _endFired.Remove(layer);
         _webPages.Remove(layer);
+        _captures.Remove(layer);
 
         switch (clip.Kind)
         {
@@ -747,9 +761,22 @@ sealed partial class MainForm : Form
                 break;
             }
             case ClipKind.Screen:
+            {
                 _players[layer] = null;
-                _renderer!.SetLayerSource(layer, SourceKind.Video, live: new ScreenSource(int.TryParse(clip.Path, out var d) ? d : 0));
+                var screen = new ScreenSource(int.TryParse(clip.Path, out var d) ? d : 0);
+                _captures[layer] = screen;
+                _renderer!.SetLayerSource(layer, SourceKind.Video, live: screen);
                 break;
+            }
+            case ClipKind.Window:
+            {
+                _players[layer] = null;
+                var win = new WindowSource(clip.Path ?? "");
+                _captures[layer] = win;
+                _renderer!.SetLayerSource(layer, SourceKind.Video, live: win);
+                WatchWindow(layer, clip, win);
+                break;
+            }
         }
         _comp.Layers[layer].Active = column;
         _comp.Layers[layer].ActiveDeck = deckId;
@@ -763,6 +790,40 @@ sealed partial class MainForm : Form
     /// <summary>Páginas da internet tocando, por layer (para o "Mostrar para mexer").</summary>
     readonly Dictionary<int, WebPageSource> _webPages = [];
 
+    /// <summary>Telas espelhadas e janelas capturadas tocando, por layer (o recorte muda nelas sem reabrir).</summary>
+    readonly Dictionary<int, FrameFeedSource> _captures = [];
+
+    /// <summary>Janelas abertas para o menu "Capturar uma janela" (as mais usadas primeiro: navegadores, PowerPoint, OBS...).</summary>
+    static List<object> ListWindows()
+    {
+        try
+        {
+            return [.. WindowList.Enumerate()
+                .OrderBy(w => w.App.Equals("explorer", StringComparison.OrdinalIgnoreCase))
+                .ThenBy(w => w.App, StringComparer.OrdinalIgnoreCase).ThenBy(w => w.Title, StringComparer.OrdinalIgnoreCase)
+                .Take(60)
+                .Select(w => (object)new { id = w.Id, app = w.App, title = w.Title })];
+        }
+        catch (Exception ex) { Program.LogError("listar janelas", ex); return []; }
+    }
+
+    /// <summary>Avisa quando a janela capturada some ou é minimizada (e quando volta, segue sem aviso).</summary>
+    void WatchWindow(int layer, Clip clip, WindowSource win)
+    {
+        _ = Task.Run(async () =>
+        {
+            string? told = null;
+            await Task.Delay(2500); // dá tempo de achar a janela antes de reclamar
+            while (await OnUi(() => layer < _comp.Layers.Count && _comp.Layers[layer].PlayingClip == clip && _captures.GetValueOrDefault(layer) == win))
+            {
+                string? problem = win.Problem;
+                if (problem != null && problem != told) Send(new { type = "error", message = $"Janela \"{clip.Name}\": {problem}." });
+                told = problem;
+                await Task.Delay(1000);
+            }
+        });
+    }
+
     void BeginTriggerGroup() { _groupShare.Clear(); if (_renderer != null) _renderer.TriggerGroup = ++_triggerGroupSeq; }
 
     /// <summary>Vídeos abertos nesta troca em grupo (coluna, carrossel), para layers com o mesmo arquivo usarem o mesmo.</summary>
@@ -773,6 +834,7 @@ sealed partial class MainForm : Form
     {
         _presSlide.Remove(layer);
         _webPages.Remove(layer);
+        _captures.Remove(layer);
         _players[layer] = null;
         _renderer?.SetLayerSource(layer, null);
         _comp.Layers[layer].Active = -1;
