@@ -114,7 +114,14 @@ export type OutSettings = {
 }
 export type OutInfo = { settings: OutSettings; ma2Status: string; midiOutputs: string[]; log: { time: string; text: string; error: boolean }[] }
 
-export type StreamingInfo = { spout: string | null; ndi: string | null; ndiAvailable: boolean }
+/** Um envio Spout/NDI: tudo (igual ao telão), só a letra ou as layers marcadas. */
+export type StreamSend = {
+  id: string; enabled: boolean; protocol: 'spout' | 'ndi'; name: string
+  source: 'all' | 'lyrics' | 'layers'; layers: number[]; transparent: boolean
+  /** no ar agora (só vem do app) */
+  active?: boolean
+}
+export type StreamingInfo = { sends: StreamSend[]; ndiAvailable: boolean }
 
 export type Song = { id: string; title: string; artist: string; text: string; sceneId?: string | null; updatedAt?: string; kinetic?: SongKinetic | null
   /** fundo da música inteira: nome de um clip do grid (null = o que estiver no grid) */
@@ -324,7 +331,7 @@ export type UiMessage =
   | { type: 'presetSave' | 'presetLoad' | 'presetDelete'; name: string }
   | { type: 'learnStart' | 'midiUnbind'; address: string }
   | { type: 'learnCancel' | 'midiClear' }
-  | { type: 'setStreaming'; spout: string | null; ndi: string | null }
+  | { type: 'setStreaming'; sends: StreamSend[] }
   | ({ type: 'browseClip' } & Cell)
   | ({ type: 'dropFiles' } & Cell)
   | ({ type: 'setGenerator'; kind: 'plasma' | 'testCard' | 'lyrics'; gen?: GeneratorSettings } & Cell)

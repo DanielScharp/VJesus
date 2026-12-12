@@ -99,14 +99,7 @@ sealed partial class MainForm
             ApplyPanicMedia();
             r.PanicMediaOn = _panicOn && PanicHasMedia;
             if (_panicOn) _panicPlayer?.Play();
-            r.StreamState += (spout, ndi) => BeginInvoke(() => { _streamActive = (spout, ndi); SendStreaming(); });
-            r.StreamError += (what, msg) => BeginInvoke(() =>
-            {
-                if (what == "NDI") _stream.Ndi = null; else _stream.Spout = null;
-                SaveStreamSettings();
-                Send(new { type = "error", message = $"{what}: {msg}" });
-            });
-            r.SetStreaming(_stream.Spout, _stream.Ndi);
+            HookStreaming(r);
             ApplyStageWindow();
             StartAudio();
         }

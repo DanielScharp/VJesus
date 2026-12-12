@@ -266,7 +266,7 @@ sealed partial class MainForm : Form
 
             case "learnStart": _midi?.StartLearn((string)msg["address"]!); break;
             case "learnCancel": _midi?.CancelLearn(); break;
-            case "setStreaming": SetStreaming((string?)msg["spout"], (string?)msg["ndi"]); break;
+            case "setStreaming": SetStreaming(msg["sends"]); break;
             case "midiUnbind": _midi?.RemoveBinding((string)msg["address"]!); break;
             case "midiClear": _midi?.ClearBindings(); break;
 
@@ -357,21 +357,26 @@ sealed partial class MainForm : Form
                 break;
 
             case "listLiveSources":
+            {
+                // nossos próprios envios não aparecem como entrada (lidos aqui, na thread da tela)
+                var ownSpout = OwnSendNames("spout").ToHashSet();
+                var ownNdi = OwnSendNames("ndi").ToList();
                 Task.Run(() =>
                 {
                     var cameras = VideoPlayer.ListCameras();
-                    var spout = SpoutReceiver.ListSenders().Where(n => n != _streamActive.Spout).ToList();
+                    var spout = SpoutReceiver.ListSenders().Where(n => !ownSpout.Contains(n)).ToList();
                     var phones = _phones.List().Select(p => p.Name).ToList();
                     var windows = ListWindows();
                     Send(new { type = "liveSources", cameras, spout, ndi = new List<string>(), ndiAvailable = NdiReceiver.Available, phones, windows });
                     // NDI demora um pouco para achar as fontes da rede: manda de novo quando chegar
                     if (NdiReceiver.Available)
                     {
-                        var ndi = NdiReceiver.ListSources().Where(n => !_streamActive.Ndi?.Contains(n.Split('(').Last().TrimEnd(')')) ?? true).ToList();
+                        var ndi = NdiReceiver.ListSources().Where(n => !ownNdi.Contains(n.Split('(').Last().TrimEnd(')'))).ToList();
                         Send(new { type = "liveSources", cameras, spout, ndi, ndiAvailable = true, phones, windows });
                     }
                 });
                 break;
+            }
 
             case "setLiveClip":
                 if ((string?)msg["kind"] == "phone")

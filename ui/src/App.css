@@ -256,9 +256,15 @@ body.learn [data-address] { outline: 2px dashed rgba(80, 160, 255, .7); outline-
 [data-address].midi-bound { box-shadow: inset 0 0 0 2px rgba(80, 200, 120, .8); }
 body.learn [data-address].midi-learning { outline: 3px solid #50a0ff; animation: blink 0.8s infinite alternate; }
 @keyframes blink { to { outline-color: transparent; } }
-.stream-row { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 8px; }
-.stream-row label.check { margin: 0; gap: 6px; }
-.stream-row input.name { margin: 4px 0; }
+.stream-send { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 8px 0; }
+.stream-send.off { opacity: .65; }
+.stream-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 3px 0; }
+.stream-row label.check { margin: 0; gap: 6px; min-width: 90px; }
+.stream-row input.name { margin: 0; flex: 1; min-width: 140px; }
+.stream-layers { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 2px; }
+.stream-layers label.check { margin: 0; }
+.stream-groups, .stream-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }
+.stream-add { margin: 8px 0; }
 .thumb-live { width: 100%; height: 100%; display: grid; place-items: center; background: radial-gradient(circle at 30% 30%, #3a1d1d, #111215); }
 .thumb-live span { font-size: 10px; font-weight: 700; letter-spacing: .06em; color: #ff6b6b; border: 1px solid #ff6b6b; border-radius: 3px; padding: 1px 4px; }
 .menu-label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 8px 10px 2px; border-top: 1px solid var(--line); margin-top: 4px; }

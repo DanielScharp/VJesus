@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { send, type ControlInfo, type StreamingInfo } from './bridge'
+import { useEffect } from 'react'
+import { send, type ControlInfo } from './bridge'
 import { CompanionHelp } from './CompanionHelp'
 
 type Props = {
@@ -84,41 +84,6 @@ export function ControlPanel({ info, learn, onLearn, part }: Props & { part: Con
           </p>
         )}
       </>}
-    </section>
-  )
-}
-
-/** Spout (outros programas no mesmo PC, ex.: OBS com plugin Spout) e NDI (pela rede). */
-export function StreamingPanel({ info }: { info: StreamingInfo }) {
-  const [spoutName, setSpoutName] = useState(info.spout ?? 'VJesus')
-  const [ndiName, setNdiName] = useState(info.ndi ?? 'VJesus')
-  const apply = (spout: string | null, ndi: string | null) => send({ type: 'setStreaming', spout, ndi })
-
-  return (
-    <section>
-      <h2>Spout e NDI</h2>
-      <div className="stream-row">
-        <label className="check">
-          <input type="checkbox" checked={!!info.spout} onChange={(e) => apply(e.target.checked ? spoutName : null, info.ndi)} />
-          Spout
-        </label>
-        <input className="name" value={spoutName} onChange={(e) => setSpoutName(e.target.value)}
-          onBlur={() => info.spout && spoutName !== info.spout && apply(spoutName, info.ndi)} />
-      </div>
-      <div className="stream-row">
-        <label className="check">
-          <input type="checkbox" checked={!!info.ndi} disabled={!info.ndiAvailable}
-            onChange={(e) => apply(info.spout, e.target.checked ? ndiName : null)} />
-          NDI
-        </label>
-        <input className="name" value={ndiName} onChange={(e) => setNdiName(e.target.value)}
-          onBlur={() => info.ndi && ndiName !== info.ndi && apply(info.spout, ndiName)} />
-      </div>
-      <p className="meta">
-        {info.ndiAvailable
-          ? 'Envia a composição 1920×1080. Spout: mesmo PC, sem atraso. NDI: pela rede, 30 fps.'
-          : 'Para NDI, instale o NDI Tools ou NDI Runtime (gratuito, ndi.video/tools) e reabra o app.'}
-      </p>
     </section>
   )
 }
