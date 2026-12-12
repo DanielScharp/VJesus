@@ -169,9 +169,10 @@ sealed partial class MainForm
         try
         {
             var copy = PrepareMediaCopy(path);
-            if (copy.Files.Count > 0)
-                Send(new { type = "notice", message = $"Copiando {copy.Files.Count} vídeo(s)/imagem(ns) para a pasta do projeto…" });
+            if (copy.Files.Count(x => !File.Exists(x.Dest)) is var n && n > 0)
+                Send(new { type = "notice", message = $"Copiando {n} vídeo(s)/imagem(ns) para a pasta do projeto…" });
             await Task.Run(() => CopyMedia(copy));
+            PointClipsToCopies(copy);
 
             var json = BuildProjectJson(path);
             await SafeFile.WriteAllTextAsync(path, json); // troca atômica e o anterior fica como .vjproj.bak
@@ -244,9 +245,6 @@ sealed partial class MainForm
 
     static bool IsInside(string file, string dir) =>
         Path.GetFullPath(file).StartsWith(Path.GetFullPath(dir) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-
-    static bool SameFileExists(string src, string dst) =>
-        File.Exists(dst) && new FileInfo(dst).Length == new FileInfo(src).Length;
 
     static string Hash(string s) => Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(s)));
 
@@ -333,7 +331,7 @@ sealed partial class MainForm
         var files = MediaNames(path)
             .Where(kv => !IsInside(kv.Key, media))
             .Select(kv => (Src: kv.Key, Dest: Path.Combine(media, kv.Value)))
-            .Where(x => !SameFileExists(x.Src, x.Dest)).ToList();
+            .ToList(); // se o destino já existe, é o mesmo conteúdo (AssignNames nunca escolhe um diferente)
         var decks = AllClips(_comp).Where(c => c?.Kind == ClipKind.Presentation && Directory.Exists(c.Path)).Select(c => c!.Path!).Distinct().ToList();
         // as fontes importadas vão junto: sem elas a letra aparece com outra fonte no outro computador
         var fonts = Directory.Exists(FontStore.Dir)
@@ -348,7 +346,8 @@ sealed partial class MainForm
     static void CopyMedia(MediaCopy copy)
     {
         if (copy.Files.Count > 0 || copy.Decks.Count > 0 || copy.Fonts.Count > 0) Directory.CreateDirectory(copy.Media);
-        foreach (var (src, dest) in copy.Files) File.Copy(src, dest, overwrite: true);
+        foreach (var (src, dest) in copy.Files)
+            if (!File.Exists(dest)) File.Copy(src, dest); // nunca troca um arquivo que já está lá
         // apresentações: a pasta com os slides (só se ainda não estiver lá)
         foreach (var d in copy.Decks)
         {
@@ -364,9 +363,24 @@ sealed partial class MainForm
             foreach (var f in copy.Fonts)
             {
                 var dest = Path.Combine(dir, Path.GetFileName(f));
-                if (!SameFileExists(f, dest)) File.Copy(f, dest, overwrite: true);
+                if (!ProjectMedia.SameContent(f, dest)) File.Copy(f, dest, overwrite: true);
             }
         }
+    }
+
+    /// <summary>
+    /// Depois de copiar, os clips passam a usar a cópia da pasta do projeto: o nome escolhido para ela
+    /// ("aviso-1 (2).png") fica fixo e o arquivo de lá não é copiado de novo.
+    /// </summary>
+    void PointClipsToCopies(MediaCopy copy)
+    {
+        if (copy.Files.Count == 0) return;
+        var map = copy.Files.Where(x => File.Exists(x.Dest)).ToDictionary(x => x.Src, x => x.Dest, StringComparer.OrdinalIgnoreCase);
+        foreach (var c in AllClips(_comp))
+            if (c?.Kind == ClipKind.Video && !string.IsNullOrEmpty(c.Path) && map.TryGetValue(SafeFullPath(c.Path), out var dest))
+                c.Path = dest;
+        _comp.Save(Composition.DefaultPath);
+        SendComposition();
     }
 
     /// <summary>Fontes que vieram na pasta do projeto e este computador ainda não tem entram no VJesus.</summary>
@@ -489,7 +503,9 @@ sealed partial class MainForm
         {
             if (Hash(BuildProjectJson(path)) == _lastSavedHash) return;
             if (!SyncWithDisk(path)) return;
-            CopyMedia(PrepareMediaCopy(path));
+            var copy = PrepareMediaCopy(path);
+            CopyMedia(copy);
+            PointClipsToCopies(copy);
             var json = BuildProjectJson(path);
             SafeFile.WriteAllText(path, json);
             _lastSavedHash = Hash(json);
