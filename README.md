@@ -102,6 +102,9 @@ Barra **Ataques** em todas as abas: efeitos rápidos por cima de tudo (inclusive
 
 * **Novo / Abrir… / Salvar / Salvar como…** no topo: um projeto `.vjproj` guarda a grade de clips, efeitos e o mapeamento.
 * O estado atual também é salvo sozinho em `%AppData%\VJesus` (volta ao reabrir o app).
+* Ao lado do `.vjproj` fica a pasta `<projeto> - mídia` com cópias dos vídeos, imagens, apresentações e fontes importadas. Dois arquivos com o mesmo nome viram `nome.mp4` e `nome (2).mp4`.
+* **Casa e igreja pelo Google Drive / OneDrive / Dropbox:** salve o projeto dentro da pasta sincronizada (no Drive, modo "Espelhar arquivos") e abra-o uma vez em cada computador. Ao iniciar, o VJesus abre a versão salva no outro PC; com o programa aberto, confere a cada minuto. Se nada mudou aqui e nada está no telão, a versão nova entra sozinha; se os dois mudaram, fica a grade deste PC, as músicas e cultos de lá são juntados e a versão de lá vira a cópia `<projeto> (do outro computador …).vjproj`.
+* O mapeamento das telas é de cada computador: abrir um projeto não troca os projetores/recortes/LED já configurados (o do projeto só entra num PC sem mapeamento).
 * **Presets de mapeamento** (tela Menu → Mapeamento): salve o ajuste de cada palco com um nome e carregue quando voltar a ele.
 
 ## Controle externo

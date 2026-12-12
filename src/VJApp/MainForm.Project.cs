@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using VJApp.Engine;
 using VJApp.Model;
 
 namespace VJApp;
@@ -43,6 +44,14 @@ sealed partial class MainForm
     string? _lastSavedHash;
     bool _saving;
 
+    // ---- projeto numa pasta sincronizada (Google Drive, OneDrive, Dropbox) ----
+    /// <summary>Conteúdo do arquivo do projeto que ESTE computador leu ou gravou por último (diferente = outro PC mexeu).</summary>
+    string? _diskHash = File.Exists(ProjectSyncFile) ? File.ReadAllText(ProjectSyncFile).Trim() is { Length: > 0 } h ? h : null : null;
+    (DateTime Time, long Size) _diskStamp;
+    bool _startupSyncDone, _waitOffAirNoticed;
+    static string ProjectSyncFile => Path.Combine(AppDataDir, "ultimo-projeto-sincronia.txt");
+    const string FontsFolder = "_fontes";
+
     static string MediaDirFor(string projectPath) =>
         Path.Combine(Path.GetDirectoryName(Path.GetFullPath(projectPath))!, Path.GetFileNameWithoutExtension(projectPath) + " - mídia");
 
@@ -63,13 +72,16 @@ sealed partial class MainForm
         OpenProjectFile(dlg.FileName);
     }
 
-    void OpenProjectFile(string file)
+    /// <param name="fromOtherPc">Aberto de novo porque outro computador mudou o arquivo (pasta do Drive/OneDrive).</param>
+    void OpenProjectFile(string file, bool fromOtherPc = false)
     {
         try
         {
-            var proj = JsonSerializer.Deserialize<ProjectFile>(File.ReadAllText(file), ProjectJson)
+            var text = File.ReadAllText(file);
+            var proj = JsonSerializer.Deserialize<ProjectFile>(text, ProjectJson)
                 ?? throw new InvalidDataException("arquivo vazio");
             ResolveMediaPaths(proj.Composition, file);
+            ImportProjectFonts(file);
 
             // as músicas, cenas, cultos e ataques do projeto se JUNTAM aos do computador (nada daqui é apagado);
             // projetos antigos (versão 1) não têm letras/retorno/ataques: mantém os atuais
@@ -95,9 +107,14 @@ sealed partial class MainForm
                 SaveService();
             }
             var merged = new ProjectMerge.Summary(songsAdded, songsUpdated, scenesAdded, plansAdded, attacksAdded);
-            LoadState(proj.Composition.Normalize(), proj.Mapping.Screens.Count > 0 ? proj.Mapping : MappingSetup.CreateDefault());
+            // as telas (projetores, recortes, LED) são de cada computador: o mapeamento de casa não pode
+            // desmontar o da igreja. O do projeto só entra num computador que ainda não tem mapeamento.
+            bool keepMapping = File.Exists(MappingSetup.DefaultPath) && _mapping.Screens.Count > 0;
+            LoadState(proj.Composition.Normalize(), keepMapping ? _mapping : proj.Mapping.Screens.Count > 0 ? proj.Mapping : MappingSetup.CreateDefault());
             SetProjectPath(file);
             _lastSavedHash = Hash(BuildProjectJson(file));
+            RememberDisk(file, Hash(text));
+            _waitOffAirNoticed = false;
             SendLyricsLibrary();
             SendLyricsState();
             ApplyStageWindow();
@@ -115,7 +132,7 @@ sealed partial class MainForm
             if (missing.Count > 0)
                 Send(new { type = "error", message = $"{missing.Count} vídeo(s)/imagem(ns) do projeto estão numa unidade desligada (HD externo, pendrive ou Drive): {string.Join(", ", missing.Take(5))}{(missing.Count > 5 ? "…" : "")}" });
             else
-                Send(new { type = "notice", message = $"Projeto aberto: {Path.GetFileNameWithoutExtension(file)}{(gone > 0 ? $" ({gone} clip(s) sem arquivo saíram do grid)" : "")}{(merged.Any ? $" · entraram {merged}" : "")}" });
+                Send(new { type = "notice", message = $"{(fromOtherPc ? "Projeto atualizado com o que foi feito em outro computador" : "Projeto aberto")}: {Path.GetFileNameWithoutExtension(file)}{(gone > 0 ? $" ({gone} clip(s) sem arquivo saíram do grid)" : "")}{(merged.Any ? $" · entraram {merged}" : "")}" });
         }
         catch (Exception ex)
         {
@@ -146,34 +163,20 @@ sealed partial class MainForm
     async Task WriteProjectAsync(string path, bool silent)
     {
         if (_saving) return;
+        // outro computador mudou o arquivo (Drive/OneDrive)? então não grava por cima sem olhar
+        if (!SyncWithDisk(path)) return;
         _saving = true;
         try
         {
-            var media = MediaDirFor(path);
-            var files = AllClips(_comp)
-                .Where(c => c?.Kind == ClipKind.Video && !string.IsNullOrEmpty(c.Path) && File.Exists(c.Path))
-                .Select(c => Path.GetFullPath(c!.Path!)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var toCopy = files.Where(f => !IsInside(f, media) && !SameFileExists(f, Path.Combine(media, Path.GetFileName(f)))).ToList();
-            if (toCopy.Count > 0)
-                Send(new { type = "notice", message = $"Copiando {toCopy.Count} vídeo(s)/imagem(ns) para a pasta do projeto…" });
-            var decks = AllClips(_comp).Where(c => c?.Kind == ClipKind.Presentation && Directory.Exists(c.Path)).Select(c => c!.Path!).Distinct().ToList();
-            await Task.Run(() =>
-            {
-                if (files.Count > 0 || decks.Count > 0) Directory.CreateDirectory(media);
-                foreach (var f in toCopy) File.Copy(f, Path.Combine(media, Path.GetFileName(f)), overwrite: true);
-                // apresentações: a pasta com os slides (só se ainda não estiver lá)
-                foreach (var d in decks)
-                {
-                    var dest = Path.Combine(media, Path.GetFileName(d));
-                    if (Directory.Exists(dest)) continue;
-                    Directory.CreateDirectory(dest);
-                    foreach (var s in Directory.GetFiles(d)) File.Copy(s, Path.Combine(dest, Path.GetFileName(s)), overwrite: true);
-                }
-            });
+            var copy = PrepareMediaCopy(path);
+            if (copy.Files.Count > 0)
+                Send(new { type = "notice", message = $"Copiando {copy.Files.Count} vídeo(s)/imagem(ns) para a pasta do projeto…" });
+            await Task.Run(() => CopyMedia(copy));
 
             var json = BuildProjectJson(path);
             await SafeFile.WriteAllTextAsync(path, json); // troca atômica e o anterior fica como .vjproj.bak
             _lastSavedHash = Hash(json);
+            RememberDisk(path, Hash(json));
             if (_projectPath != path) SetProjectPath(path);
             Send(new { type = "notice", message = silent ? $"Salvo automaticamente às {DateTime.Now:HH:mm}" : $"Projeto salvo: {Path.GetFileName(path)}" });
         }
@@ -188,10 +191,14 @@ sealed partial class MainForm
     string BuildProjectJson(string path)
     {
         var mediaName = Path.GetFileName(MediaDirFor(path));
+        var names = MediaNames(path);
         var comp = JsonSerializer.Deserialize<Composition>(JsonSerializer.Serialize(_comp, ProjectJson), ProjectJson)!;
         foreach (var c in AllClips(comp))
             if (c?.Kind is ClipKind.Video or ClipKind.Presentation && !string.IsNullOrEmpty(c.Path))
-                c.Path = Path.Combine(mediaName, Path.GetFileName(c.Path)); // relativo ao .vjproj
+            {
+                var name = c.Kind == ClipKind.Video && names.TryGetValue(SafeFullPath(c.Path), out var n) ? n : Path.GetFileName(c.Path);
+                c.Path = Path.Combine(mediaName, name); // relativo ao .vjproj
+            }
         return SerializeProject(comp);
     }
 
@@ -258,6 +265,7 @@ sealed partial class MainForm
                 if (_projectPath != null)
                 {
                     if (Hash(BuildProjectJson(_projectPath)) != _lastSavedHash) _ = WriteProjectAsync(_projectPath, silent: true);
+                    else SyncWithDisk(_projectPath); // nada mudou aqui: só confere se outro computador mudou o arquivo
                     return;
                 }
                 var json = SerializeProject(_comp);
@@ -306,6 +314,189 @@ sealed partial class MainForm
         name = _projectPath != null ? Path.GetFileNameWithoutExtension(_projectPath) : null,
         path = _projectPath,
     });
+
+    // ---------------- mídia e fontes do projeto ----------------
+
+    sealed record MediaCopy(string Media, List<(string Src, string Dest)> Files, List<string> Decks, List<string> Fonts);
+
+    static string SafeFullPath(string p) { try { return Path.GetFullPath(p); } catch { return p; } }
+
+    /// <summary>Nome de cada vídeo/imagem do grid dentro da pasta de mídia (nomes repetidos ganham " (2)").</summary>
+    Dictionary<string, string> MediaNames(string path) => ProjectMedia.AssignNames(
+        AllClips(_comp).Where(c => c?.Kind == ClipKind.Video && !string.IsNullOrEmpty(c.Path) && File.Exists(c.Path)).Select(c => c!.Path!),
+        MediaDirFor(path));
+
+    /// <summary>O que falta copiar para a pasta do projeto (vídeos, imagens, apresentações e as fontes importadas).</summary>
+    MediaCopy PrepareMediaCopy(string path)
+    {
+        var media = MediaDirFor(path);
+        var files = MediaNames(path)
+            .Where(kv => !IsInside(kv.Key, media))
+            .Select(kv => (Src: kv.Key, Dest: Path.Combine(media, kv.Value)))
+            .Where(x => !SameFileExists(x.Src, x.Dest)).ToList();
+        var decks = AllClips(_comp).Where(c => c?.Kind == ClipKind.Presentation && Directory.Exists(c.Path)).Select(c => c!.Path!).Distinct().ToList();
+        // as fontes importadas vão junto: sem elas a letra aparece com outra fonte no outro computador
+        var fonts = Directory.Exists(FontStore.Dir)
+            ? Directory.EnumerateFiles(FontStore.Dir, "*.*", SearchOption.AllDirectories).Where(IsFontFile).ToList()
+            : [];
+        return new MediaCopy(media, files, decks, fonts);
+    }
+
+    static bool IsFontFile(string f) =>
+        f.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".otf", StringComparison.OrdinalIgnoreCase);
+
+    static void CopyMedia(MediaCopy copy)
+    {
+        if (copy.Files.Count > 0 || copy.Decks.Count > 0 || copy.Fonts.Count > 0) Directory.CreateDirectory(copy.Media);
+        foreach (var (src, dest) in copy.Files) File.Copy(src, dest, overwrite: true);
+        // apresentações: a pasta com os slides (só se ainda não estiver lá)
+        foreach (var d in copy.Decks)
+        {
+            var dest = Path.Combine(copy.Media, Path.GetFileName(d));
+            if (Directory.Exists(dest)) continue;
+            Directory.CreateDirectory(dest);
+            foreach (var s in Directory.GetFiles(d)) File.Copy(s, Path.Combine(dest, Path.GetFileName(s)), overwrite: true);
+        }
+        if (copy.Fonts.Count > 0)
+        {
+            var dir = Path.Combine(copy.Media, FontsFolder);
+            Directory.CreateDirectory(dir);
+            foreach (var f in copy.Fonts)
+            {
+                var dest = Path.Combine(dir, Path.GetFileName(f));
+                if (!SameFileExists(f, dest)) File.Copy(f, dest, overwrite: true);
+            }
+        }
+    }
+
+    /// <summary>Fontes que vieram na pasta do projeto e este computador ainda não tem entram no VJesus.</summary>
+    void ImportProjectFonts(string projectFile)
+    {
+        try
+        {
+            var dir = Path.Combine(MediaDirFor(projectFile), FontsFolder);
+            if (!Directory.Exists(dir)) return;
+            var have = Directory.Exists(FontStore.Dir)
+                ? Directory.EnumerateFiles(FontStore.Dir, "*.*", SearchOption.AllDirectories).Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase)
+                : new HashSet<string?>(StringComparer.OrdinalIgnoreCase);
+            var missing = Directory.GetFiles(dir).Where(f => IsFontFile(f) && !have.Contains(Path.GetFileName(f))).ToList();
+            if (missing.Count == 0) return;
+            FontStore.Import(missing);
+            FontsChanged();
+        }
+        catch (Exception ex) { Program.LogError("fontes do projeto", ex); }
+    }
+
+    // ---------------- projeto numa pasta sincronizada (Drive, OneDrive, Dropbox) ----------------
+
+    /// <summary>Tem algo no telão (clip tocando ou letra no ar)? Então não troca o projeto agora.</summary>
+    bool OnAir() => _comp.Layers.Any(l => l.Active >= 0) || _liveSongId != null || _liveText != null;
+
+    /// <summary>Guarda o que este computador leu/gravou no arquivo (sobrevive a fechar o VJesus).</summary>
+    void RememberDisk(string path, string hash)
+    {
+        _diskHash = hash;
+        try { var i = new FileInfo(path); _diskStamp = (i.LastWriteTimeUtc, i.Length); } catch { }
+        try { Directory.CreateDirectory(AppDataDir); File.WriteAllText(ProjectSyncFile, hash); } catch { }
+    }
+
+    /// <summary>
+    /// Antes de gravar o projeto aberto: se outro computador mudou o arquivo (pasta do Drive/OneDrive),
+    /// abre a versão dele (se aqui nada mudou e nada está no ar) ou junta as músicas e cultos dele e guarda
+    /// a versão dele como cópia (se os dois mudaram). Retorna false quando não é para gravar agora.
+    /// </summary>
+    bool SyncWithDisk(string path)
+    {
+        if (!string.Equals(path, _projectPath, StringComparison.OrdinalIgnoreCase) || _diskHash == null || !File.Exists(path)) return true;
+        FileInfo info;
+        try { info = new FileInfo(path); } catch { return true; }
+        if ((info.LastWriteTimeUtc, info.Length) == _diskStamp) return true; // ninguém mexeu desde a última olhada
+        string text;
+        try { text = File.ReadAllText(path); }
+        catch { return false; } // o Drive está gravando o arquivo agora: tenta no próximo minuto
+        var disk = Hash(text);
+        bool localChanged = Hash(BuildProjectJson(path)) != _lastSavedHash;
+        switch (ProjectMedia.OnExternalChange(disk, _diskHash, localChanged, OnAir()))
+        {
+            case ProjectMedia.ExternalAction.Reload:
+                OpenProjectFile(path, fromOtherPc: true);
+                return false;
+            case ProjectMedia.ExternalAction.WaitOffAir:
+                if (!_waitOffAirNoticed)
+                    Send(new { type = "notice", message = "O projeto foi mudado em outro computador. As mudanças entram quando nada estiver no telão." });
+                _waitOffAirNoticed = true;
+                return false;
+            case ProjectMedia.ExternalAction.Conflict:
+                MergeFromOtherPc(path, text, disk);
+                return true;
+            default:
+                _diskStamp = (info.LastWriteTimeUtc, info.Length);
+                return true;
+        }
+    }
+
+    /// <summary>Os dois computadores mudaram o projeto: fica a grade daqui, entram as músicas/cultos/ataques de lá e a versão de lá vira uma cópia.</summary>
+    void MergeFromOtherPc(string path, string text, string diskHash)
+    {
+        try
+        {
+            var other = JsonSerializer.Deserialize<ProjectFile>(text, ProjectJson) ?? throw new InvalidDataException("arquivo vazio");
+            var copy = ProjectMedia.ConflictCopyPath(path, DateTime.Now);
+            SafeFile.WriteAllText(copy, text);
+            Dictionary<string, string> songMap = [];
+            if (other.Lyrics != null)
+            {
+                songMap = ProjectMerge.MergeLyrics(_lyrics, other.Lyrics, out var a, out var u, out var sc);
+                if (a + u + sc > 0) { ScheduleLyricsSave(); SaveLyricsNow(wait: false); SendLyricsLibrary(); }
+            }
+            if (other.Attacks != null && ProjectMerge.MergeAttacks(_attackLib, other.Attacks) > 0) { _attackLib.Save(AttackLibrary.DefaultPath); SendAttacks(); }
+            if (other.Service != null && ProjectMerge.MergeServices(_service, other.Service, songMap) > 0) { SaveService(); SendService(); }
+            _diskHash = diskHash;
+            Send(new { type = "notice", message = $"O projeto também foi mudado em outro computador. Ficou a grade deste PC, as músicas e cultos de lá foram juntados, e a versão de lá está em \"{Path.GetFileName(copy)}\" (Projeto → Abrir)." });
+        }
+        catch (Exception ex)
+        {
+            Program.LogError("juntar projeto de outro computador", ex);
+            Send(new { type = "error", message = $"O projeto foi mudado em outro computador e não consegui juntar: {ex.Message}" });
+        }
+    }
+
+    /// <summary>
+    /// Quando a tela abre: se o arquivo do projeto mudou desde a última vez que este computador o viu
+    /// (foi salvo no outro PC e o Drive trouxe), abre essa versão em vez da grade que tinha ficado aqui.
+    /// </summary>
+    void SyncProjectOnStartup()
+    {
+        if (_startupSyncDone) return;
+        _startupSyncDone = true;
+        var path = _projectPath;
+        if (path == null || !File.Exists(path)) return;
+        try
+        {
+            var disk = Hash(File.ReadAllText(path));
+            if (_diskHash != null && disk != _diskHash) OpenProjectFile(path, fromOtherPc: true);
+            else RememberDisk(path, disk);
+        }
+        catch (Exception ex) { Program.LogError("conferir projeto ao abrir", ex); }
+    }
+
+    /// <summary>Fechando: grava o que mudou no último minuto, para o outro computador receber tudo.</summary>
+    void SaveProjectOnClose()
+    {
+        var path = _projectPath;
+        if (path == null || _saving) return;
+        try
+        {
+            if (Hash(BuildProjectJson(path)) == _lastSavedHash) return;
+            if (!SyncWithDisk(path)) return;
+            CopyMedia(PrepareMediaCopy(path));
+            var json = BuildProjectJson(path);
+            SafeFile.WriteAllText(path, json);
+            _lastSavedHash = Hash(json);
+            RememberDisk(path, _lastSavedHash);
+        }
+        catch (Exception ex) { Program.LogError("salvar projeto ao fechar", ex); }
+    }
 
     // ---------------- presets de mapeamento ----------------
 
