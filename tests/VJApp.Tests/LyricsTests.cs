@@ -74,7 +74,8 @@ public class LyricsTests
             var back = LyricsLibrary.LoadOrDefault(path);
             var song = Assert.Single(back.Songs);
             Assert.Equal("Teste", song.Title);
-            Assert.Equal(2, LyricsLibrary.Slides(song.Text).Count);
+            Assert.Equal(2, Lyrics.Slides(song.Text).Count);
+            Assert.Equal(3, LyricsLibrary.Slides(song.Text).Count); // + o slide vazio do fim
             Assert.NotEmpty(back.Scenes); // biblioteca sem cenas ganha as de fábrica
         }
         finally { Directory.Delete(dir, true); }
