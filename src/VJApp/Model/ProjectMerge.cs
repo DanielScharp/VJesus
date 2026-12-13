@@ -58,7 +58,7 @@ static class ProjectMerge
             if (byId.TryGetValue(song.Id, out var mine))
             {
                 if (song.UpdatedAt > mine.UpdatedAt && (song.Text != mine.Text || song.Title != mine.Title || song.Artist != mine.Artist
-                    || song.SceneId != mine.SceneId || song.Kinetic?.ToJsonString() != mine.Kinetic?.ToJsonString()))
+                    || song.SceneId != mine.SceneId || song.Favorite != mine.Favorite || song.Kinetic?.ToJsonString() != mine.Kinetic?.ToJsonString()))
                 {
                     local.Songs[local.Songs.IndexOf(mine)] = song;
                     byId[song.Id] = song;
