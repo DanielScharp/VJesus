@@ -32,7 +32,7 @@ sealed partial class MainForm
             var list = LyricsLibrary.Slides(song.Text);
             slide = _liveSlide;
             slides = list.Count;
-            if (_liveSlide + 1 < list.Count) next = Plain(list[_liveSlide + 1].Text);
+            if (_liveSlide + 1 < list.Count && !list[_liveSlide + 1].EndBlank) next = Plain(list[_liveSlide + 1].Text);
         }
         var plan = _service.Active;
         var t = _stageTimer;

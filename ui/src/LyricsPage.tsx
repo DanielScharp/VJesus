@@ -1,7 +1,7 @@
 import { ColorInput } from './ColorInput'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { onMessage, send, type Composition, type LyricScene, type LyricStyle, type LyricsState, type Song } from './bridge'
-import { backgroundChoices, backgroundLabel, copyFormatting, isFileBackground, repeatGroups, sameFormatting, sameLyricSlides, maxLinesPerSlide, mergeSlideWithNext, normalize, rechunkLyrics, replaceSlide, splitSlideAt, SLIDE_TRANSITIONS, splitSlides, stripTags, WORD_ANIMS, type Slide } from './lyrics'
+import { backgroundChoices, backgroundLabel, copyFormatting, isFileBackground, repeatGroups, sameFormatting, sameLyricSlides, maxLinesPerSlide, mergeSlideWithNext, normalize, rechunkLyrics, replaceSlide, splitSlideAt, SLIDE_TRANSITIONS, splitSlides, stripTags, withEndBlank, WORD_ANIMS, type Slide } from './lyrics'
 import { OutActionsEditor } from './OutActions'
 import { RichText } from './RichText'
 import { matches } from './shortcuts'
@@ -82,16 +82,18 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
   const song = songs.find((s) => s.id === selectedId) ?? null
   const slides = useMemo(() => (song ? splitSlides(song.text) : []), [song])
   const repeats = useMemo(() => repeatGroups(slides), [slides])
+  // o que dá para projetar: os slides da letra e o slide vazio do fim (tirar a letra sem F9/Esc)
+  const total = useMemo(() => withEndBlank(slides).length, [slides])
   const liveHere = song != null && state.songId === song.id
   const songScene = scenes.find((s) => s.id === song?.sceneId)
   const bgChoices = useMemo(() => backgroundChoices(comp), [comp])
   const lyricsInGrid = comp?.layers.some((l) => l.clips.some((c) => c?.kind === 'lyrics')) ?? false
-  const armedSlide = armed !== null && armed < slides.length ? armed : null
+  const armedSlide = armed !== null && armed < total ? armed : null
   useEffect(() => setArmed(null), [selectedId])
   const sendArmed = () => {
     if (!song || armedSlide === null) return
     send({ type: 'lyricsShow', songId: song.id, slide: armedSlide })
-    setArmed(armedSlide + 1 < slides.length ? armedSlide + 1 : null) // já deixa o seguinte na prévia
+    setArmed(armedSlide + 1 < total ? armedSlide + 1 : null) // já deixa o seguinte na prévia
   }
 
   // atalhos da aba (configuráveis em Menu → Atalhos de teclado): próximo, anterior, tela em branco
@@ -102,7 +104,7 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
       if (previewFirst && song) {
         // com prévia: as setas só escolhem; o Enter manda ao ar
         const base = armed ?? (liveHere ? state.slide : -1)
-        if (matches(e, 'letras.proximo')) { e.preventDefault(); setArmed(Math.min(base + 1, slides.length - 1)); return }
+        if (matches(e, 'letras.proximo')) { e.preventDefault(); setArmed(Math.min(base + 1, total - 1)); return }
         if (matches(e, 'letras.anterior')) { e.preventDefault(); setArmed(Math.max(base - 1, 0)); return }
         if (matches(e, 'letras.enviar') && armedSlide !== null) { e.preventDefault(); sendArmed(); return }
       }
@@ -119,7 +121,7 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [editing, editingSlide, state.songId, state.slide, song, previewFirst, armed, slides.length, liveHere])
+  }, [editing, editingSlide, state.songId, state.slide, song, previewFirst, armed, total, liveHere])
 
   // estilo que o painel "Aparência" está editando: o padrão ou o de uma cena
   const target = scenes.find((s) => s.id === styleTarget)
@@ -278,7 +280,7 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
                 return (
                   <div key={i} className={`slide ${liveHere && state.slide === i ? (state.blank ? 'live blank' : 'live') : ''} ${armedSlide === i ? 'armed' : ''}`}
                     onClick={() => { if (previewFirst) setArmed(i); else send({ type: 'lyricsShow', songId: song.id, slide: i }) }}
-                    onDoubleClick={() => { if (previewFirst) { send({ type: 'lyricsShow', songId: song.id, slide: i }); setArmed(i + 1 < slides.length ? i + 1 : null) } }}>
+                    onDoubleClick={() => { if (previewFirst) { send({ type: 'lyricsShow', songId: song.id, slide: i }); setArmed(i + 1 < total ? i + 1 : null) } }}>
                     <span className="slide-num">
                       {i + 1}{sl.label && ` · ${sl.label}`}
                       {sl.scene && <em className="badge">{sl.scene}</em>}
@@ -313,6 +315,15 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
                   </div>
                 )
               })}
+              {total > slides.length && (
+                <div className={`slide end-blank ${liveHere && state.slide === slides.length ? (state.blank ? 'live blank' : 'live') : ''} ${armedSlide === slides.length ? 'armed' : ''}`}
+                  title="Slide vazio do fim da música: tira a letra do telão (o fundo continua). F9/Esc continuam funcionando."
+                  onClick={() => { if (previewFirst) setArmed(slides.length); else send({ type: 'lyricsShow', songId: song.id, slide: slides.length }) }}
+                  onDoubleClick={() => { if (previewFirst) { send({ type: 'lyricsShow', songId: song.id, slide: slides.length }); setArmed(null) } }}>
+                  <span className="slide-num">{slides.length + 1} · Vazio</span>
+                  <span className="slide-text meta">(sem letra no telão)</span>
+                </div>
+              )}
               {slides.length === 0 && <div className="meta">Esta música ainda não tem letra. Clique em Editar letra.</div>}
             </div>
             <p className="meta">Clique num slide para projetar · ✎ edita só aquele slide · → / espaço próximo · ← anterior · B tela em branco · Esc encerra (telão e retorno)</p>

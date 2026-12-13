@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Splitter } from './Splitter'
 import { onMessage, send, type BibleBookInfo, type Composition, type Deck, type LyricsState, type OverlayState, type ServiceItem, type ServiceKind, type ServicePlanInfo, type ServiceState, type Song, type StageTimer } from './bridge'
 import { parseRef, refLabel } from './bible'
-import { normalize, splitSlides, stripTags } from './lyrics'
+import { normalize, splitSlides, stripTags, withEndBlank } from './lyrics'
 import { formatTime, OverlayPanel } from './OverlayPanel'
 import { isTyping, matches } from './shortcuts'
 import { MediaLibrary, MEDIA_MIME } from './MediaLibrary'
@@ -99,7 +99,7 @@ export function CultoPage({ service, songs, comp, state, thumbs, overlay, timer,
   const curIndex = items.findIndex((i) => i.id === current)
   const curItem = items[curIndex]
   const curSong = curItem?.kind === 'song' ? songs.find((s) => s.id === curItem.songId) : undefined
-  const curSlides = useMemo(() => (curSong ? splitSlides(curSong.text) : []), [curSong])
+  const curSlides = useMemo(() => (curSong ? withEndBlank(splitSlides(curSong.text)) : []), [curSong])
   const onSong = !!curSong && state.songId === curSong.id
   const hasNextSlide = onSong && state.slide + 1 < curSlides.length
   const nextVerse = curItem?.kind === 'bible' && service.verse < (curItem.verseEnd ?? 0) ? service.verse + 1 : null
@@ -110,7 +110,7 @@ export function CultoPage({ service, songs, comp, state, thumbs, overlay, timer,
   const showSelected = !!selItem && selItem.id !== current
   // música selecionada (azul) que não está no ar: a lateral mostra os slides dela, para conferir a letra antes
   const selSong = showSelected && selItem.kind === 'song' ? songs.find((s) => s.id === selItem.songId) : undefined
-  const selSlides = useMemo(() => (selSong ? splitSlides(selSong.text) : []), [selSong])
+  const selSlides = useMemo(() => (selSong ? withEndBlank(splitSlides(selSong.text)) : []), [selSong])
   const viewSong = selSong ?? curSong
   const viewSlides = selSong ? selSlides : curSlides
   const viewLive = !selSong && onSong
@@ -390,8 +390,8 @@ export function CultoPage({ service, songs, comp, state, thumbs, overlay, timer,
                         if (selSong) { send({ type: 'serviceGo', id: selected! }); setSelected(null) }
                         send({ type: 'lyricsShow', songId: viewSong.id, slide: i })
                       }}>
-                      <span className="slide-num">{i + 1}{sl.label && ` · ${sl.label}`}</span>
-                      <span className="slide-text">{stripTags(sl.text)}</span>
+                      <span className="slide-num">{i + 1}{sl.endBlank ? ' · Vazio' : sl.label && ` · ${sl.label}`}</span>
+                      <span className={`slide-text ${sl.endBlank ? 'meta' : ''}`}>{sl.endBlank ? '(sem letra no telão)' : stripTags(sl.text)}</span>
                     </div>
                   ))}
                 </div>

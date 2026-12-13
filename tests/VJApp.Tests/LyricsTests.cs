@@ -74,7 +74,8 @@ public class LyricsTests
             var back = LyricsLibrary.LoadOrDefault(path);
             var song = Assert.Single(back.Songs);
             Assert.Equal("Teste", song.Title);
-            Assert.Equal(2, LyricsLibrary.Slides(song.Text).Count);
+            Assert.Equal(2, Lyrics.Slides(song.Text).Count);
+            Assert.Equal(3, LyricsLibrary.Slides(song.Text).Count); // + o slide vazio do fim
             Assert.NotEmpty(back.Scenes); // biblioteca sem cenas ganha as de fábrica
         }
         finally { Directory.Delete(dir, true); }
@@ -129,5 +130,37 @@ public class LyricsTests
         var s = Lyrics.Slides("[Refrão final]\n{iguais: não}\n<cor #FF0000>Santo</cor>")[0];
         Assert.Equal("<cor #FF0000>Santo</cor>", s.Text);
         Assert.Equal("Refrão final", s.Label);
+    }
+
+    [Fact]
+    public void TodaMusicaTerminaNumSlideVazio()
+    {
+        var slides = LyricsLibrary.Slides("[Verso]\nSanto\n\n[Refrão]\nDigno és");
+        Assert.Equal(3, slides.Count);
+        Assert.True(slides[2].EndBlank);
+        Assert.Equal("", slides[2].Text);
+        Assert.Empty(slides[2].Actions);
+        Assert.Null(slides[2].Background);
+        // o vazio não entra no texto nem na lista da letra
+        Assert.Equal(2, Lyrics.Slides("[Verso]\nSanto\n\n[Refrão]\nDigno és").Count);
+    }
+
+    [Fact]
+    public void NaoDuplicaOVazioNemCriaEmMusicaSemLetra()
+    {
+        Assert.Empty(LyricsLibrary.Slides(""));
+        Assert.Empty(LyricsLibrary.Slides("[Intro]\n\n{cena: Destaque}"));
+        // quem já termina com um slide sem letra (ponto, traço, só formatação) fica como está
+        var dot = LyricsLibrary.Slides("Santo\n\n.");
+        Assert.Equal(2, dot.Count);
+        Assert.False(dot[1].EndBlank);
+        Assert.Equal(2, LyricsLibrary.Slides("Santo\n\n<b> </b>").Count);
+    }
+
+    [Fact]
+    public void FundoDaMusicaContinuaNoSlideVazio()
+    {
+        var song = new Song { Text = "Santo", Background = "Céu" };
+        Assert.Equal("Céu", LyricsLibrary.Slides(song.Text)[^1].BackgroundFor(song));
     }
 }

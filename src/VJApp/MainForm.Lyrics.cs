@@ -245,7 +245,7 @@ sealed partial class MainForm
         UpdateKinetic();
         SendLyricsState();
         VoiceSyncLive();
-        if (!_blank && _liveText != null) EnsureLyricsClip(quiet);
+        if (!_blank && !string.IsNullOrEmpty(_liveText)) EnsureLyricsClip(quiet); // slide vazio do fim: não liga o clip
     }
 
     /// <summary>
