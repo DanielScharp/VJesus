@@ -181,7 +181,7 @@ export type ServicePlanInfo = { id: string; name: string; date: string | null; c
 export type ServiceState = { planId: string; name: string; date: string | null; plans: ServicePlanInfo[]; items: ServiceItem[]; current: string | null; verse: number }
 export type NoticeItem = { id: string; text: string }
 export type OverlaySettings = {
-  notices: NoticeItem[]; noticeSeconds: number; noticeBackground: boolean; noticeStyle: LyricStyle
+  notices: NoticeItem[]; noticeSeconds: number; noticeSpeed: number; noticeBackground: boolean; noticeStyle: LyricStyle
   timerLabel: string; timerEndText: string; timerBackground: boolean; timerStyle: LyricStyle
   screens?: string[] | null
 }
