@@ -114,8 +114,8 @@ partial class Renderer
         fixed (byte* p = pixels)
         {
             var tex = _device!.CreateTexture2D(new Texture2DDescription(
-                Format.B8G8R8A8_UNorm, width, height, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable),
-                new SubresourceData((IntPtr)p, width * 4));
+                Format.B8G8R8A8_UNorm, (uint)width, (uint)height, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable),
+                new SubresourceData((IntPtr)p, (uint)(width * 4)));
             srv = _device.CreateShaderResourceView(tex);
             return tex;
         }
