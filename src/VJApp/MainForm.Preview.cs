@@ -16,7 +16,8 @@ sealed partial class MainForm
         try
         {
             var (text, style) = await PreviewContentAsync(msg);
-            string? data = text == null ? null : await Task.Run(() => PreviewImage(LyricsFeed.Render(text, style)));
+            bool ticker = (string?)msg["kind"] == "notice"; // avisos vão ao ar numa linha só
+            string? data = text == null ? null : await Task.Run(() => PreviewImage(ticker ? LyricsFeed.RenderTicker(text, style) : LyricsFeed.Render(text, style)));
             Send(new { type = "slidePreview", id, data });
         }
         catch (Exception ex)
@@ -53,6 +54,29 @@ sealed partial class MainForm
         }
     }
 
+    /// <summary>Aviso numa linha: a faixa e o começo do texto (no telão, se não couber, ele vai passando).</summary>
+    static void DrawTickerPreview(Graphics g, TickerStrip tk, float k)
+    {
+        if (tk.Bar is { } bar)
+        {
+            using var brush = new SolidBrush(Color.FromArgb(bar[3], bar[2], bar[1], bar[0]));
+            g.FillRectangle(brush, tk.BarRect.X * k, tk.BarRect.Y * k, tk.BarRect.Width * k, tk.BarRect.Height * k);
+        }
+        float x = tk.X;
+        foreach (var (px, w) in tk.Chunks)
+        {
+            if (x >= LyricsFeed.Width) break;
+            var pin = GCHandle.Alloc(px, GCHandleType.Pinned);
+            try
+            {
+                using var bmp = new Bitmap(w, tk.Height, w * 4, PixelFormat.Format32bppArgb, pin.AddrOfPinnedObject());
+                g.DrawImage(bmp, x * k, tk.Y * k, w * k, tk.Height * k);
+            }
+            finally { pin.Free(); }
+            x += w;
+        }
+    }
+
     /// <summary>Junta as camadas do slide sobre preto, em tamanho de monitor do operador.</summary>
     static string PreviewImage(LyricsFrame frame)
     {
@@ -72,6 +96,7 @@ sealed partial class MainForm
                 }
                 finally { pin.Free(); }
             }
+            if (frame.Ticker is { } tk) DrawTickerPreview(g, tk, image.Width / (float)LyricsFeed.Width);
         }
         using var ms = new MemoryStream();
         var jpeg = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);

@@ -16,6 +16,11 @@ export function formatTime(seconds: number) {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${mm}:${ss}` : `${mm}:${ss}`
 }
 
+/** Velocidade do aviso rolante em palavras simples (o número é pixels por segundo num telão 1920×1080). */
+function speedLabel(px: number) {
+  return px <= 90 ? 'bem devagar' : px <= 160 ? 'devagar' : px <= 260 ? 'média' : px <= 400 ? 'rápida' : 'bem rápida'
+}
+
 /** Segundos até um horário ("19:30"); se já passou hoje, conta até amanhã. */
 function secondsUntil(time: string) {
   const [h, m] = time.split(':').map(Number)
@@ -126,7 +131,17 @@ export function OverlayPanel({ overlay, timer, fonts }: { overlay: OverlayState;
           <label className="check"><input type="checkbox" checked={settings.noticeBackground} onChange={(e) => save({ noticeBackground: e.target.checked })} /> Fundo preto</label>
           <button className="small" onClick={() => setEditing(editing === 'notice' ? null : 'notice')}>Aparência</button>
         </div>
-        <label>Cada aviso <output>{settings.noticeSeconds} s</output>
+        <div className="row" title="Os avisos aparecem numa linha só, encostada na borda do telão">
+          <span className="meta">Linha do aviso:</span>
+          {([['bottom', 'Embaixo'], ['top', 'Em cima']] as const).map(([pos, label]) => (
+            <button key={pos} className={`small ${(settings.noticeStyle.position === 'top' ? 'top' : 'bottom') === pos ? 'primary' : ''}`}
+              onClick={() => save({ noticeStyle: { ...settings.noticeStyle, position: pos } })}>{label}</button>
+          ))}
+        </div>
+        <label title="Quando o aviso não cabe na linha, ele vai passando da direita para a esquerda">Velocidade da rolagem <output>{speedLabel(settings.noticeSpeed ?? 150)}</output>
+          <input type="range" min={40} max={600} step={10} value={settings.noticeSpeed ?? 150} onChange={(e) => save({ noticeSpeed: Number(e.target.value) })} />
+        </label>
+        <label title="Na sequência, um aviso que rola fica pelo menos até passar inteiro uma vez">Cada aviso <output>{settings.noticeSeconds} s</output>
           <input type="range" min={3} max={60} step={1} value={settings.noticeSeconds} onChange={(e) => save({ noticeSeconds: Number(e.target.value) })} />
         </label>
         {editing === 'notice' && (

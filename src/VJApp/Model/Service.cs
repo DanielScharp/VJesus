@@ -40,6 +40,11 @@ sealed class OverlaySettings
     /// <summary>Quanto tempo cada aviso fica quando eles passam em sequência.</summary>
     public float NoticeSeconds { get; set; } = 8;
     public bool NoticeBackground { get; set; }
+    /// <summary>
+    /// Velocidade do aviso que não cabe numa linha e vai passando (pixels da tela em 1920×1080 por segundo).
+    /// Na sequência, cada aviso fica pelo menos até passar inteiro uma vez.
+    /// </summary>
+    public float NoticeSpeed { get; set; } = 150;
     public LyricStyle NoticeStyle { get; set; } = new()
     {
         FontSize = 64, Position = "bottom", Box = true, OutlineWidth = 0, Shadow = false, Margin = 80,
