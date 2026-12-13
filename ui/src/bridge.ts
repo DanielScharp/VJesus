@@ -125,7 +125,9 @@ export type StreamingInfo = { sends: StreamSend[]; ndiAvailable: boolean }
 
 export type Song = { id: string; title: string; artist: string; text: string; sceneId?: string | null; updatedAt?: string; kinetic?: SongKinetic | null
   /** fundo da música inteira: nome de um clip do grid (null = o que estiver no grid) */
-  background?: string | null }
+  background?: string | null
+  /** favorita: fica no topo da lista de músicas */
+  favorite?: boolean }
 export type LyricScene = { id: string; name: string; style: LyricStyle }
 export type LyricStyle = {
   fontFamily: string; fontSize: number; bold: boolean; italic: boolean; uppercase: boolean; align: 'left' | 'center' | 'right'

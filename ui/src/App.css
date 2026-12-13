@@ -305,6 +305,9 @@ button.link { background: none; border: none; padding: 0 2px; color: var(--text)
 .song:hover { background: var(--btn); }
 .song.active { background: rgba(255, 176, 32, .15); outline: 1px solid var(--accent); }
 .song.live strong::before { content: '● '; color: #ff5a5a; }
+.song .fav-star { padding-right: 6px; }
+.song:hover .fav-star { opacity: 1; }
+.song.after-favorites { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; }
 .slides { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
 .slide { text-align: left; display: flex; flex-direction: column; gap: 6px; min-height: 96px; padding: 8px 10px; white-space: pre-line; }
 .slide-num { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
