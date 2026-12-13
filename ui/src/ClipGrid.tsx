@@ -54,8 +54,8 @@ function fitMenu(el: HTMLDivElement | null) {
   if (!el) return
   requestAnimationFrame(() => {
     const r = el.getBoundingClientRect()
-    if (r.bottom > window.innerHeight - 8) el.style.top = `px`
-    if (r.right > window.innerWidth - 8) el.style.left = `px`
+    if (r.bottom > window.innerHeight - 8) { el.style.top = `${Math.max(8, window.innerHeight - 8 - r.height)}px`; el.style.bottom = 'auto' }
+    if (r.right > window.innerWidth - 8) { el.style.left = `${Math.max(8, window.innerWidth - 8 - r.width)}px`; el.style.right = 'auto' }
   })
 }
 
@@ -153,6 +153,53 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
   }, [])
   const [renaming, setRenaming] = useState<{ kind: 'deck' | 'layer' | 'column'; index: number } | null>(null)
 
+  // ---- seleção de vários clips (Ctrl+clique liga/desliga, Shift+clique pega o retângulo) ----
+  const [sel, setSel] = useState<Set<string>>(new Set())
+  const [selAnchor, setSelAnchor] = useState<{ layer: number; column: number } | null>(null)
+  const [selDeck, setSelDeck] = useState(deckId)
+  if (selDeck !== deckId) { setSelDeck(deckId); setSel(new Set()) }
+  // só valem as células que ainda têm clip (a grade pode ter mudado)
+  const selCells = [...sel].map((k) => k.split(':').map(Number)).filter(([l, c]) => comp.layers[l]?.clips[c])
+    .map(([layer, column]) => ({ layer, column }))
+  const selRef = useRef(selCells)
+  useEffect(() => { selRef.current = selCells })
+  const [moveTo, setMoveTo] = useState<{ deck: string; layer: string; column: string }>({ deck: '', layer: '', column: '' })
+  const clearSel = () => { setSel(new Set()); setSelAnchor(null) }
+  const toggleSel = (layer: number, column: number) => {
+    const k = `${layer}:${column}`
+    setSel((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
+    setSelAnchor({ layer, column })
+  }
+  const rangeSel = (layer: number, column: number, add: boolean) => {
+    // âncora: o último Ctrl+clique (se ainda tiver clip nesta aba), senão a própria célula
+    const a = selAnchor && comp.layers[selAnchor.layer]?.clips[selAnchor.column] ? selAnchor : { layer, column }
+    const n = new Set(add ? sel : [])
+    for (let l = Math.min(a.layer, layer); l <= Math.max(a.layer, layer); l++)
+      for (let c = Math.min(a.column, column); c <= Math.max(a.column, column); c++)
+        if (comp.layers[l]?.clips[c]) n.add(`${l}:${c}`)
+    setSel(n)
+  }
+  const removeSel = () => { if (selCells.length) send({ type: 'clipsRemove', cells: selCells }); clearSel() }
+  const moveSel = () => {
+    if (!selCells.length) return
+    const deck = moveTo.deck === '' ? undefined : Number(moveTo.deck)
+    const layer = moveTo.layer === '' ? undefined : Number(moveTo.layer)
+    const column = moveTo.column === '' ? undefined : Number(moveTo.column)
+    if (deck === undefined && layer === undefined && column === undefined) return
+    send({ type: 'clipsMove', cells: selCells, deck, layer, column })
+    clearSel()
+  }
+  // Delete apaga os selecionados; Esc limpa a seleção
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e) || document.querySelector('.modal-back') || selRef.current.length === 0) return
+      if (e.key === 'Escape') { setSel(new Set()); setSelAnchor(null) }
+      else if (e.key === 'Delete') { e.preventDefault(); send({ type: 'clipsRemove', cells: selRef.current }); setSel(new Set()); setSelAnchor(null) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   const finishRename = (value: string) => {
     const name = value.trim()
     if (renaming?.kind === 'column') { send({ type: 'columnRename', column: renaming.index, name }); setRenaming(null); return }
@@ -179,6 +226,12 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
     const internal = e.dataTransfer.getData(CLIP_MIME)
     if (internal) {
       const [fromLayer, fromColumn] = internal.split(':').map(Number)
+      // arrastou um dos selecionados (com mais de um): o grupo inteiro anda junto, mantendo o desenho
+      if (!e.ctrlKey && selCells.length > 1 && sel.has(internal)) {
+        if (fromLayer !== layer || fromColumn !== column) send({ type: 'clipsMove', cells: selCells, dLayer: layer - fromLayer, dColumn: column - fromColumn })
+        clearSel()
+        return
+      }
       // Ctrl+arrastar: duplica (o original fica onde estava); arrastar sem Ctrl: troca de lugar
       send({ type: e.ctrlKey ? 'clipDuplicate' : 'moveClip', fromLayer, fromColumn, layer, column })
     } else if (e.dataTransfer.files.length > 0) {
@@ -195,11 +248,23 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
             <input key={d.id} className="rename" autoFocus defaultValue={d.name}
               onBlur={(e) => finishRename(e.target.value)} onKeyDown={renameKeys} />
           ) : (
-            <button key={d.id} className={`deck-tab ${i === comp.currentDeck ? 'active' : ''}`}
+            <button key={d.id} className={`deck-tab ${i === comp.currentDeck ? 'active' : ''} ${dropTarget === 'deck:' + i ? 'drop' : ''}`}
               title="Clique para abrir · duplo clique para renomear · botão direito para mais opções"
               onClick={() => i !== comp.currentDeck && send({ type: 'deckSelect', index: i })}
               onDoubleClick={() => setRenaming({ kind: 'deck', index: i })}
-              onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setDeckMenu({ index: i, x: e.clientX, y: e.clientY }) }}>
+              onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setDeckMenu({ index: i, x: e.clientX, y: e.clientY }) }}
+              onDragOver={(e) => { if (i !== comp.currentDeck && e.dataTransfer.types.includes(CLIP_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setDropTarget('deck:' + i) } }}
+              onDragLeave={() => setDropTarget((t) => (t === 'deck:' + i ? null : t))}
+              onDrop={(e) => {
+                // clip (ou os selecionados) solto numa aba: vai para ela, no mesmo lugar (se ocupado, na próxima coluna livre)
+                const internal = e.dataTransfer.getData(CLIP_MIME)
+                setDropTarget(null)
+                if (!internal || i === comp.currentDeck) return
+                e.preventDefault()
+                const [layer, column] = internal.split(':').map(Number)
+                send({ type: 'clipsMove', cells: sel.has(internal) && selCells.length > 0 ? selCells : [{ layer, column }], deck: i })
+                clearSel()
+              }}>
               {d.name}
               {i !== comp.currentDeck && comp.layers.some((l) => l.playingDeck === d.id) && <span className="deck-live" title="Há clips desta aba tocando">●</span>}
               {carousels.some((r) => r.deckId === d.id) && <span className="deck-carousel" title="Carrossel rodando nesta aba">⟳</span>}
@@ -213,6 +278,34 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
         </button>
       </div>
       {carouselOpen && <CarouselPanel comp={comp} running={carousels} view={viewId} onView={setSeqView} pick={seqPick} onPick={setSeqPick} />}
+      {selCells.length > 0 && (() => {
+        const deckIdx = moveTo.deck === '' ? comp.currentDeck : Number(moveTo.deck)
+        const cols = deckIdx === comp.currentDeck ? comp.columns : comp.decks[deckIdx]?.columns ?? comp.columns
+        return (
+          <div className="sel-bar" onClick={(e) => e.stopPropagation()}>
+            <strong>{selCells.length} {selCells.length === 1 ? 'clip selecionado' : 'clips selecionados'}</strong>
+            <button className="small danger" title="Remove os clips selecionados (tecla Delete). Ctrl+Z volta" onClick={removeSel}>🗑 Excluir</button>
+            <span className="sel-move">Mover para:
+              <select value={moveTo.deck} title="Aba de destino" onChange={(e) => setMoveTo({ ...moveTo, deck: e.target.value })}>
+                <option value="">esta aba</option>
+                {comp.decks.map((d, i) => i !== comp.currentDeck && <option key={d.id} value={i}>aba {d.name}</option>)}
+              </select>
+              <select value={moveTo.layer} title="Layer de destino" onChange={(e) => setMoveTo({ ...moveTo, layer: e.target.value })}>
+                <option value="">mesma layer</option>
+                {order.map((li) => <option key={li} value={li}>{comp.layers[li].name}</option>)}
+              </select>
+              <select value={moveTo.column} title="Coluna de destino" onChange={(e) => setMoveTo({ ...moveTo, column: e.target.value })}>
+                <option value="">mesma coluna</option>
+                {Array.from({ length: cols + 1 }, (_, c) => <option key={c} value={c}>coluna {c + 1}{c === cols ? ' (nova)' : ''}</option>)}
+              </select>
+              <button className="small" disabled={moveTo.deck === '' && moveTo.layer === '' && moveTo.column === ''}
+                title="Se o lugar já tiver outro clip, ele não é apagado: o clip vai para a próxima coluna livre à direita" onClick={moveSel}>Mover</button>
+            </span>
+            <button className="small" title="Limpar a seleção (Esc)" onClick={clearSel}>✕</button>
+            <span className="meta">Ctrl+clique marca/desmarca · Shift+clique pega um bloco · arraste um selecionado para mover o grupo ou solte numa aba</span>
+          </div>
+        )
+      })()}
 
     <div className={`grid ${picking ? 'seq-picking' : ''}`} onMouseLeave={() => { hover.current = null }}>
       <div className="grid-row grid-head">
@@ -287,7 +380,7 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
               const mark = clip?.id ? seqMark.get(clip.id) : undefined
               return (
                 <div key={c} data-address={clip ? `/composition/layers/${li + 1}/clips/${c + 1}/connect` : undefined}
-                  className={`cell ${clip ? 'filled' : 'empty'} ${active ? 'active' : ''} ${dropTarget === key ? 'drop' : ''} ${propsEdit?.layer === li && propsEdit?.column === c ? 'editing' : ''} ${mark ? 'seq-in' : ''}`}
+                  className={`cell ${clip ? 'filled' : 'empty'} ${active ? 'active' : ''} ${dropTarget === key ? 'drop' : ''} ${propsEdit?.layer === li && propsEdit?.column === c ? 'editing' : ''} ${mark ? 'seq-in' : ''} ${clip && sel.has(key) ? 'selected' : ''}`}
                   draggable={!!clip}
                   onMouseEnter={() => { hover.current = { layer: li, column: c } }}
                   onDragStart={(e) => { e.dataTransfer.setData(CLIP_MIME, key); e.dataTransfer.effectAllowed = 'copyMove' }}
@@ -303,6 +396,9 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
                     e.stopPropagation()
                     // marcando imagens para a sequência do carrossel: o clique põe/tira, não toca
                     if (picking && viewSeq && deckId) { if (clip) send({ type: 'carouselPick', deckId, sequence: viewSeq.id, layer: li, column: c, role: picking }); return }
+                    // Ctrl+clique / Shift+clique: seleciona (não toca)
+                    if (e.shiftKey && clip) { rangeSel(li, c, e.ctrlKey); return }
+                    if (e.ctrlKey || e.metaKey) { if (clip) toggleSel(li, c); return }
                     if (clip) send({ type: 'trigger', layer: li, column: c })
                     else { send({ type: 'listLiveSources' }); setMenu({ layer: li, column: c, x: e.clientX, y: e.clientY, filled: false }) }
                   }}
@@ -344,6 +440,7 @@ export function ClipGrid({ comp, thumbs, onLayerChange, selected, onSelect, live
             return (
               <>
                 {menu.filled && <button className="danger" onClick={pick(() => send({ type: 'removeClip', ...cell }))}>Remover este clip</button>}
+                {menu.filled && <button onClick={pick(() => toggleSel(cell.layer, cell.column))} title="Marque vários clips para excluir ou mover todos de uma vez (atalho: Ctrl+clique; Shift+clique pega um bloco)">{sel.has(`${cell.layer}:${cell.column}`) ? '☐ Tirar da seleção' : '☑ Selecionar (para mover ou excluir vários)'}</button>}
                 {menu.filled && <button onClick={pick(() => send({ type: 'clipCopy', ...cell }))} title="Copia o clip com tudo: cores, propriedades e efeitos. Depois cole em outra célula (de qualquer layer, coluna ou aba)">📋 Copiar <kbd>{keysOf('clips.copiar').map(comboLabel).join(' · ')}</kbd></button>}
                 {clipboard && <button onClick={pick(() => send({ type: 'clipPaste', ...cell }))} title={menu.filled ? 'Troca este clip pela cópia (Ctrl+Z volta o que estava aqui)' : 'Põe aqui uma cópia do clip copiado, com as mesmas cores, propriedades e efeitos'}>📌 Colar “{clipboard.name}”{menu.filled ? ' aqui (substitui)' : ''} <kbd>{keysOf('clips.colar').map(comboLabel).join(' · ')}</kbd></button>}
                 {menu.filled && <button onClick={pick(() => send({ type: 'clipDuplicate', ...cell }))} title="Cria uma cópia na próxima célula vazia à direita, nesta layer. Dica: segure Ctrl e arraste um clip para duplicar onde quiser">⧉ Duplicar ao lado</button>}

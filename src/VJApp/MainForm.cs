@@ -251,6 +251,7 @@ sealed partial class MainForm : Form
             case "undo": Undo(); break;
             case "trashGet" or "trashRestore" or "trashEmpty": OnTrashMessage((string)msg["type"]!, msg); break;
             case "clipCopy" or "clipPaste" or "clipDuplicate" or "clipClipboardGet": OnClipCopyMessage((string)msg["type"]!, msg); break;
+            case "clipsRemove" or "clipsMove": OnClipsSelectionMessage((string)msg["type"]!, msg); break;
             case "outputPreview": SetOutputPreview((string?)msg["screenId"]); break;
             // teste do religamento do motor (só com VJ_TEST=1): simula a placa de vídeo caindo
             case "engineRestartTest" when Environment.GetEnvironmentVariable("VJ_TEST") == "1": RestartRenderer(new Exception("teste")); break;
@@ -864,6 +865,8 @@ sealed partial class MainForm : Form
 
     void CompositionChanged()
     {
+        // a última coluna ganhou um clip: já cria uma vazia no fim (a próxima imagem tem lugar sem clicar no "+")
+        GridOps.KeepEmptyLastColumn(_comp);
         _comp.Save(Composition.DefaultPath);
         SendComposition();
     }

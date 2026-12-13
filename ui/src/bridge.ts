@@ -365,6 +365,9 @@ export type UiMessage =
   | { type: 'listLiveSources' }
   | ({ type: 'moveClip'; fromLayer: number; fromColumn: number } & Cell)
   | ({ type: 'removeClip' } & Cell)
+  // vários clips selecionados: excluir todos, ou mover para outra aba (índice), layer, coluna, ou deslocar o grupo (arrastar)
+  | { type: 'clipsRemove'; cells: Cell[] }
+  | { type: 'clipsMove'; cells: Cell[]; deck?: number; layer?: number; column?: number; dLayer?: number; dColumn?: number }
   | ({ type: 'clipCopy' | 'clipPaste' } & Cell)
   | { type: 'clipClipboardGet' }
   // Ctrl+arrastar (com fromLayer/fromColumn) ou "Duplicar ao lado" (sem: vai para a próxima célula vazia)
