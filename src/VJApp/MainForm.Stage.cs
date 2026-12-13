@@ -135,7 +135,7 @@ sealed partial class MainForm
             var slides = LyricsLibrary.Slides(song.Text);
             title = song.Title;
             if (_liveSlide >= 0 && _liveSlide < slides.Count) label = slides[_liveSlide].Label;
-            if (_liveSlide + 1 < slides.Count) next = slides[_liveSlide + 1].Text;
+            if (_liveSlide + 1 < slides.Count && !slides[_liveSlide + 1].EndBlank) next = slides[_liveSlide + 1].Text;
         }
         else if (_liveBible != null)
             (title, next) = BibleStageInfo(_liveBible);

@@ -15,7 +15,9 @@ export type Slide = { label: string | null; scene: string | null; overrides: Sli
   /** fundo só deste slide (nome de um clip do grid ou caminho de imagem/vídeo); null = o da música */
   background: string | null
   /** formatação própria: fica fora do grupo de slides com a mesma letra (não recebe a formatação deles) */
-  own?: boolean }
+  own?: boolean
+  /** slide vazio automático do fim da música (não existe no texto; veja withEndBlank) */
+  endBlank?: boolean }
 
 /** Tipos de comando para outros sistemas (mesma regra de OutActions.NormalizeKind no C#). */
 export function actionKind(raw: string): 'ma2' | 'osc' | 'midi' | null {
@@ -77,6 +79,21 @@ export function parseBlock(block: string): Slide | null {
 
 export function splitSlides(text: string): Slide[] {
   return splitBlocks(text).map(parseBlock).filter((s): s is Slide => s !== null)
+}
+
+/** Slide sem nada para ler (só espaço, pontuação ou marcação): já serve de tela vazia. */
+export function isBlankSlideText(text: string): boolean {
+  return !/[\p{L}\p{N}]/u.test(stripTags(text))
+}
+
+/**
+ * Toda música termina num slide vazio: muita gente tira a letra do telão indo para um slide em branco
+ * (em vez de F9/Esc). Ele não está no texto da música; aparece só na lista e no telão (mesma regra de
+ * LyricsLibrary.Slides no C#). Se o último slide já é vazio, não põe outro.
+ */
+export function withEndBlank(slides: Slide[]): Slide[] {
+  if (slides.length === 0 || isBlankSlideText(slides[slides.length - 1].text)) return slides
+  return [...slides, { label: null, scene: null, overrides: {}, text: '', actions: [], background: null, endBlank: true }]
 }
 
 export function serializeSlide(s: Slide): string {

@@ -336,6 +336,8 @@ label.color input { width: 34px; height: 22px; border: none; padding: 0; backgro
 .song-scene { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: -4px 0 10px; }
 .song-scene .meta { margin: 0; font-size: 12px; }
 .slide { cursor: pointer; background: var(--btn); border: 1px solid var(--line); border-radius: 6px; }
+.slide.end-blank:not(.live):not(.armed) { border-style: dashed; background: transparent; }
+.slide.end-blank .slide-text { font-style: italic; }
 .slide:hover { border-color: var(--accent); }
 .slide-num { display: flex; align-items: center; gap: 6px; }
 .slide-num .edit { margin-left: auto; padding: 0 6px; }

@@ -23,7 +23,7 @@ sealed partial class MainForm
     {
         var song = _liveSongId != null && _liveBible == null ? _lyrics.Songs.FirstOrDefault(s => s.Id == _liveSongId) : null;
         var kin = KineticOf(song);
-        string? text = _blank ? null : _liveText;
+        string? text = _blank || string.IsNullOrEmpty(_liveText) ? null : _liveText; // slide vazio do fim = sem letra
         if (kin != null)
         {
             var styles = kin["styles"] as JsonArray;

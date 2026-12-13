@@ -211,11 +211,12 @@ sealed partial class MainForm
         {
             _voiceSongId = song.Id;
             _voiceSongText = song.Text;
-            _voiceFollower = new VoiceFollower(LyricsLibrary.Slides(song.Text).Select(s => s.Text), Math.Max(0, _liveSlide))
+            // só os slides com letra: o vazio do fim não é cantado (a antecedência não pode tirar a letra antes da hora)
+            _voiceFollower = new VoiceFollower(Lyrics.Slides(song.Text).Select(s => s.Text), Math.Max(0, _liveSlide))
             { Anticipation = _voice.Anticipation };
             _voiceListener.SetVocabulary(VoiceWords.Vocabulary(song.Text));
         }
-        else if (_voiceFollower != null && _liveSlide >= 0)
+        else if (_voiceFollower != null && _liveSlide >= 0 && _liveSlide < _voiceFollower.SlideCount)
             _voiceFollower.SetCurrent(_liveSlide, now);
     }
 
@@ -225,7 +226,8 @@ sealed partial class MainForm
         try
         {
             var f = _voiceFollower;
-            if (f == null || _liveSongId != _voiceSongId || _blank) { _voiceHeard = text; return; }
+            // tela em branco ou no slide vazio do fim: a voz não traz a letra de volta
+            if (f == null || _liveSongId != _voiceSongId || _blank || _liveSlide >= f.SlideCount) { _voiceHeard = text; return; }
             int? target = f.Hear(text, final, _voiceClock.Elapsed.TotalSeconds);
             _voiceHeard = f.Heard;
             if (target is { } slide && slide != _liveSlide && _voiceSongId != null)

@@ -41,6 +41,9 @@ sealed record LyricSlide(string? Label, string? Scene, Dictionary<string, string
     /// <summary>Fundo só deste slide (<c>{fundo: Nome do clip}</c>); null = o da música.</summary>
     public string? Background { get; init; }
 
+    /// <summary>Slide vazio automático do fim da música (não existe no texto; veja <see cref="Lyrics.WithEndBlank"/>).</summary>
+    public bool EndBlank { get; init; }
+
     /// <summary>Fundo que vale para o slide: o dele, senão o da música.</summary>
     public string? BackgroundFor(Song? song) => Background ?? (string.IsNullOrWhiteSpace(song?.Background) ? null : song!.Background!.Trim());
 }
@@ -184,8 +187,11 @@ sealed class LyricsLibrary
         return slide is { Overrides.Count: > 0 } ? style.With(slide.Overrides) : style.Clone();
     }
 
-    /// <summary>Divide a letra em slides (mesma regra da UI em ui/src/lyrics.ts).</summary>
-    public static List<LyricSlide> Slides(string text) => Lyrics.Slides(text);
+    /// <summary>
+    /// Slides que vão para o telão: os da letra (<see cref="Lyrics.Slides"/>) e, no fim, um slide vazio para tirar
+    /// a letra sem F9/Esc (mesma regra de withEndBlank em ui/src/lyrics.ts). O vazio não fica no texto da música.
+    /// </summary>
+    public static List<LyricSlide> Slides(string text) => Lyrics.WithEndBlank(Lyrics.Slides(text));
 }
 
 static class Lyrics
@@ -232,6 +238,19 @@ static class Lyrics
             if (lines.Count == 0) continue;
             slides.Add(new LyricSlide(label, scene, overrides, string.Join("\n", lines)) { Actions = actions, Background = background });
         }
+        return slides;
+    }
+
+    static readonly Regex Tags = new(@"</?(b|i|u|cor|tam|anim|fonte)(\s+[^>]*)?>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>Slide sem nada para ler (só espaço, pontuação ou marcação): já serve de tela vazia.</summary>
+    public static bool IsBlankText(string text) => !Tags.Replace(text, "").Any(char.IsLetterOrDigit);
+
+    /// <summary>A lista com um slide vazio no fim (se tiver slides e o último já não for vazio).</summary>
+    public static List<LyricSlide> WithEndBlank(List<LyricSlide> slides)
+    {
+        if (slides.Count == 0 || IsBlankText(slides[^1].Text)) return slides;
+        slides.Add(new LyricSlide(null, null, new Dictionary<string, string>(), "") { EndBlank = true });
         return slides;
     }
 

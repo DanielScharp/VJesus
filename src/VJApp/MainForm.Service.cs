@@ -145,7 +145,8 @@ sealed partial class MainForm
                     break;
                 }
                 EnsureLyricsPlaying();
-                ShowSlide(song!.Id, fromEnd ? slides.Count - 1 : 0);
+                // voltando do item seguinte: entra no último slide com letra, não no vazio do fim
+                ShowSlide(song!.Id, fromEnd ? slides.FindLastIndex(s => !s.EndBlank) : 0);
                 break;
             }
             case "bible":
