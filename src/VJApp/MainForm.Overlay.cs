@@ -29,9 +29,12 @@ sealed partial class MainForm
             case "overlaySave":
                 if (msg["settings"].Deserialize<OverlaySettings>(JsonRead) is { } settings)
                 {
+                    // só redesenha se a aparência mudou (mexer na velocidade não faz o aviso recomeçar)
+                    bool restyle = JsonSerializer.Serialize(settings.NoticeStyle) != JsonSerializer.Serialize(_service.Overlay.NoticeStyle)
+                        || JsonSerializer.Serialize(settings.TimerStyle) != JsonSerializer.Serialize(_service.Overlay.TimerStyle);
                     _service.Overlay = settings;
                     SaveService();
-                    _overlayDirty = true; // redesenha com o estilo novo
+                    _overlayDirty |= restyle;
                     ApplyOverlayTargets();
                     UpdateOverlay();
                     SendOverlay();
@@ -107,7 +110,8 @@ sealed partial class MainForm
                 background = o.TimerBackground;
                 break;
             case "notices":
-                if (DateTime.Now >= _overlayNextNotice)
+                // aviso rolando: espera ele passar inteiro uma vez antes do próximo (no máximo 3 min a mais)
+                if (DateTime.Now >= _overlayNextNotice && (!TickerStillPassing() || DateTime.Now >= _overlayNextNotice.AddMinutes(3)))
                 {
                     var list = o.Notices.Where(n => !string.IsNullOrWhiteSpace(n.Text)).ToList();
                     if (list.Count > 0)
@@ -126,10 +130,20 @@ sealed partial class MainForm
         }
         if (string.IsNullOrWhiteSpace(text)) text = null;
         if (_renderer != null) _renderer.OverlayBackground = background && text != null;
+        _overlayFeed.TickerSpeed = o.NoticeSpeed;
         if (text == _overlayShown && !_overlayDirty) return;
         _overlayDirty = false;
         _overlayShown = text;
-        _overlayFeed.Show(text, style);
+        // avisos: uma linha só, encostada em cima ou embaixo, rolando se não couber; a contagem continua em bloco
+        if (_overlayMode == "timer") _overlayFeed.Show(text, style);
+        else _overlayFeed.ShowTicker(text, style);
+    }
+
+    /// <summary>O aviso no telão é rolante e ainda não passou inteiro nenhuma vez.</summary>
+    bool TickerStillPassing()
+    {
+        var (_, frame) = _overlayFeed.Snapshot();
+        return frame.Ticker is { Scrolls: true } && Volatile.Read(ref frame.TickerPasses) < 1;
     }
 
     /// <summary>Fontes do mapeamento (na ordem dos grupos do motor), da última vez que o mapeamento foi aplicado.</summary>

@@ -32,7 +32,33 @@ sealed class LyricsFrame
     public required float TransitionSeconds { get; init; }
     public int WordCount { get; init; }
     public int LineCount { get; init; }
-    public bool Empty => Sprites.Count == 0 && Box == null;
+    /// <summary>Aviso numa linha só (faixa em cima ou embaixo); null nos slides comuns.</summary>
+    public TickerStrip? Ticker { get; init; }
+    /// <summary>Quantas vezes o aviso rolante já passou inteiro pela tela (o motor conta; a sequência de avisos espera).</summary>
+    public int TickerPasses;
+    public bool Empty => Sprites.Count == 0 && Box == null && Ticker == null;
+}
+
+/// <summary>
+/// Aviso numa linha só: o texto é desenhado uma vez numa tira comprida (em pedaços de até
+/// <see cref="LyricsFeed.TickerChunk"/> pixels, que qualquer placa aceita) e a GPU só desliza a tira.
+/// </summary>
+sealed class TickerStrip
+{
+    /// <summary>Pedaços da tira, da esquerda para a direita (BGRA, altura <see cref="Height"/>).</summary>
+    public required List<(byte[] Pixels, int Width)> Chunks { get; init; }
+    public required int Width { get; init; }
+    public required int Height { get; init; }
+    /// <summary>Onde a tira fica: X quando cabe parada (ou onde começa na prévia), Y sempre.</summary>
+    public required float X { get; init; }
+    public required float Y { get; init; }
+    /// <summary>Não cabe na largura: vai passando da direita para a esquerda.</summary>
+    public required bool Scrolls { get; init; }
+    /// <summary>Espaço entre o fim do texto e a próxima volta (pixels da composição).</summary>
+    public required float Gap { get; init; }
+    /// <summary>Faixa de fundo de ponta a ponta (cor numa imagem 4×4 esticada), ou null sem caixa.</summary>
+    public byte[]? Bar { get; init; }
+    public RectangleF BarRect { get; init; }
 }
 
 /// <summary>
@@ -75,13 +101,21 @@ sealed class LyricsFeed
         lock (_lock) { _frame = frame; _version++; }
     }
     /// <summary>Muda o texto (null ou vazio = telão sem letra). O desenho acontece fora da thread da UI.</summary>
-    public void Show(string? text, LyricStyle style)
+    public void Show(string? text, LyricStyle style) => Show(text, style, Render);
+
+    /// <summary>Mostra o texto como aviso numa linha só, rolando se não couber (ver <see cref="RenderTicker"/>).</summary>
+    public void ShowTicker(string? text, LyricStyle style) => Show(text, style, RenderTicker);
+
+    /// <summary>Velocidade do aviso rolante, em pixels da composição (1920×1080) por segundo. Muda na hora, sem recomeçar.</summary>
+    public volatile float TickerSpeed = 150;
+
+    void Show(string? text, LyricStyle style, Func<string?, LyricStyle, LyricsFrame> render)
     {
         int seq = Interlocked.Increment(ref _renderSeq);
         var s = style.Clone();
         Task.Run(() =>
         {
-            var frame = Render(text, s);
+            var frame = render(text, s);
             lock (_lock)
             {
                 if (seq != _renderSeq) return; // já pediram outro texto
@@ -400,6 +434,138 @@ sealed class LyricsFeed
             WordCount = wordCount,
             LineCount = lineCount,
         };
+    }
+
+    /// <summary>Largura máxima de cada pedaço da tira do aviso (placas DirectX 10 aceitam até 8192).</summary>
+    public const int TickerChunk = 2048;
+    const int TickerMaxWidth = 60000;
+
+    /// <summary>Junta as linhas do aviso numa só, separadas por um ponto.</summary>
+    public static string OneLine(string? text) => string.Join("   •   ",
+        (text ?? "").Replace("\r", "").Split('\n').Select(l => l.Trim()).Where(l => StripTags(l).Trim().Length > 0));
+
+    /// <summary>
+    /// Aviso numa linha só, encostado em cima ou embaixo (Posição do estilo; "center" fica no meio). Se couber
+    /// na largura, fica parado no alinhamento escolhido; se não couber, a tira vai passando pela tela.
+    /// </summary>
+    public static LyricsFrame RenderTicker(string? text, LyricStyle style)
+    {
+        string transition = Lyrics.Fold(style.Transition ?? "fade");
+        if (PerWord(transition) || PerLine(transition)) transition = "fade"; // a faixa entra inteira
+        float seconds = Math.Max(0, style.FadeMs / 1000f);
+        string line1 = OneLine(text);
+        if (string.IsNullOrWhiteSpace(StripTags(line1))) return EmptyFrame(transition, seconds);
+
+        var (family, ownedFamily) = FontStore.Find(style.FontFamily);
+        try
+        {
+            var paragraphs = Parse(line1, style);
+            float size = Math.Clamp(style.FontSize, 12, 400);
+            Line line;
+            using (var probe = new Bitmap(1, 1))
+            using (var gm = Graphics.FromImage(probe))
+            {
+                gm.TextRenderingHint = TextRenderingHint.AntiAlias;
+                while (true)
+                {
+                    var lines = Layout(gm, family, paragraphs, size, float.MaxValue, 1);
+                    line = lines.Count > 0 ? lines[0] : new Line([], 0, size, size * 0.8f);
+                    if (line.Width <= TickerMaxWidth || size <= 12) break;
+                    size *= 0.9f; // texto enorme: diminui em vez de criar uma tira gigante
+                }
+            }
+
+            float pad = style.OutlineWidth + (style.Shadow ? 8 : 2);
+            int stripW = Math.Max(1, (int)Math.Ceiling(line.Width + 2 * pad));
+            int stripH = Math.Max(1, (int)Math.Ceiling(line.Height + 2 * pad));
+
+            using var bmp = new Bitmap(stripW, stripH, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(System.Drawing.Color.Transparent);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                using var format = (StringFormat)StringFormat.GenericTypographic.Clone();
+                format.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
+                var all = new GraphicsPath();
+                var colored = new List<(GraphicsPath Path, Color? Color, bool Anim)>();
+                float x = pad, baseline = pad + line.Ascent;
+                foreach (var p in line.Pieces)
+                {
+                    if (!p.Space)
+                    {
+                        var (ff, fs) = Face(family, p.Run);
+                        float ascent = p.Size * ff.GetCellAscent(fs) / ff.GetEmHeight(fs);
+                        var path = new GraphicsPath();
+                        path.AddString(p.Text, ff, (int)fs, p.Size, new PointF(x, baseline - ascent), format);
+                        all.AddPath(path, false);
+                        colored.Add((path, p.Run.Color, false));
+                    }
+                    x += p.Width;
+                }
+                DrawText(g, all, colored, style);
+                foreach (var c in colored) c.Path.Dispose();
+                all.Dispose();
+            }
+
+            // pedaços da tira (cada um vira uma textura pequena)
+            var chunks = new List<(byte[] Pixels, int Width)>();
+            var data = bmp.LockBits(new Rectangle(0, 0, stripW, stripH), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                for (int x0 = 0; x0 < stripW; x0 += TickerChunk)
+                {
+                    int w = Math.Min(TickerChunk, stripW - x0);
+                    var px = new byte[w * stripH * 4];
+                    for (int y = 0; y < stripH; y++)
+                        System.Runtime.InteropServices.Marshal.Copy(data.Scan0 + y * data.Stride + x0 * 4, px, y * w * 4, w * 4);
+                    chunks.Add((px, w));
+                }
+            }
+            finally { bmp.UnlockBits(data); }
+
+            // a faixa: encostada na borda, um pouco mais alta que o texto
+            float padY = Math.Max(6, size * 0.18f);
+            float barH = stripH + 2 * padY - 2 * pad;
+            float barTop = style.Position switch
+            {
+                "top" => 0,
+                "center" => (Height - barH) / 2,
+                _ => Height - barH,
+            };
+            float margin = Math.Clamp(style.Margin, 0, Width / 3f);
+            bool scrolls = line.Width > Width - 2 * margin;
+            float tx = scrolls ? margin - pad : style.Align switch
+            {
+                "left" => margin - pad,
+                "right" => Width - margin - line.Width - pad,
+                _ => (Width - stripW) / 2f,
+            };
+            byte[]? bar = null;
+            if (style.Box)
+            {
+                var c = ParseColor(style.BoxColor, style.BoxOpacity);
+                bar = new byte[4 * 4 * 4];
+                for (int i = 0; i < bar.Length; i += 4) { bar[i] = c.B; bar[i + 1] = c.G; bar[i + 2] = c.R; bar[i + 3] = c.A; }
+            }
+            return new LyricsFrame
+            {
+                Static = null, Animated = null, Box = null, Sprites = [], BoxRect = RectangleF.Empty,
+                Transition = transition, TransitionSeconds = seconds, WordCount = 1, LineCount = 1,
+                Ticker = new TickerStrip
+                {
+                    Chunks = chunks, Width = stripW, Height = stripH,
+                    X = tx, Y = barTop + padY - pad, Scrolls = scrolls,
+                    Gap = Math.Max(160, size * 3),
+                    Bar = bar, BarRect = new RectangleF(0, barTop, Width, barH),
+                },
+            };
+        }
+        finally
+        {
+            if (ownedFamily) family.Dispose();
+        }
     }
 
     static void DrawText(Graphics g, GraphicsPath all, IEnumerable<(GraphicsPath Path, Color? Color, bool Anim)> pieces, LyricStyle style)

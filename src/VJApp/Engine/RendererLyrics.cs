@@ -30,9 +30,18 @@ sealed class SlideGpu(LyricsFrame frame, double start) : IDisposable
     public double? OutStart;
     public ID3D11Texture2D? StaticTex, AnimTex, BoxTex;
     public ID3D11ShaderResourceView? StaticSrv, AnimSrv, BoxSrv;
+    /// <summary>Aviso numa linha: os pedaços da tira, a faixa de fundo e quanto a tira já andou.</summary>
+    public readonly List<(ID3D11Texture2D Tex, ID3D11ShaderResourceView Srv, int Width)> TickerChunks = [];
+    public ID3D11Texture2D? BarTex;
+    public ID3D11ShaderResourceView? BarSrv;
+    public double TickerPos;
+    public double? TickerLast;
 
     public void Dispose()
     {
+        foreach (var c in TickerChunks) { c.Srv.Dispose(); c.Tex.Dispose(); }
+        TickerChunks.Clear();
+        BarSrv?.Dispose(); BarTex?.Dispose();
         StaticSrv?.Dispose(); StaticTex?.Dispose();
         AnimSrv?.Dispose(); AnimTex?.Dispose();
         BoxSrv?.Dispose(); BoxTex?.Dispose();
@@ -95,15 +104,18 @@ partial class Renderer
         _vsSprite?.Dispose();
     }
 
-    unsafe ID3D11Texture2D? Upload(byte[]? pixels, out ID3D11ShaderResourceView? srv)
+    ID3D11Texture2D? Upload(byte[]? pixels, out ID3D11ShaderResourceView? srv) =>
+        Upload(pixels, LyricsFeed.Width, LyricsFeed.Height, out srv);
+
+    unsafe ID3D11Texture2D? Upload(byte[]? pixels, int width, int height, out ID3D11ShaderResourceView? srv)
     {
         srv = null;
         if (pixels == null) return null;
         fixed (byte* p = pixels)
         {
             var tex = _device!.CreateTexture2D(new Texture2DDescription(
-                Format.B8G8R8A8_UNorm, LyricsFeed.Width, LyricsFeed.Height, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable),
-                new SubresourceData((IntPtr)p, LyricsFeed.Width * 4));
+                Format.B8G8R8A8_UNorm, (uint)width, (uint)height, 1, 1, BindFlags.ShaderResource, ResourceUsage.Immutable),
+                new SubresourceData((IntPtr)p, (uint)(width * 4)));
             srv = _device.CreateShaderResourceView(tex);
             return tex;
         }
@@ -160,6 +172,12 @@ partial class Renderer
             slide.StaticTex = Upload(frame.Static, out slide.StaticSrv);
             slide.AnimTex = Upload(frame.Animated, out slide.AnimSrv);
             slide.BoxTex = Upload(frame.Box, out slide.BoxSrv);
+            if (frame.Ticker is { } tk)
+            {
+                foreach (var (px, w) in tk.Chunks)
+                    if (Upload(px, w, tk.Height, out var csrv) is { } ctex && csrv != null) slide.TickerChunks.Add((ctex, csrv, w));
+                slide.BarTex = Upload(tk.Bar, 4, 4, out slide.BarSrv);
+            }
             gpu.Current = slide;
         }
 
@@ -234,6 +252,11 @@ partial class Renderer
     {
         var f = slide.Frame;
         float e = Ease(Math.Clamp(p, 0, 1));
+        if (f.Ticker is { } ticker)
+        {
+            DrawTicker(slide, ticker, SlideTransform(type, e, leaving, perPiece: false), now);
+            return;
+        }
         int words = Math.Max(1, f.WordCount), lines = Math.Max(1, f.LineCount);
 
         // caixa de fundo: acompanha o slide inteiro
@@ -324,6 +347,70 @@ partial class Renderer
     }
 
     static double Hash(double a, int b) { double v = Math.Sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.Floor(v); }
+
+    /// <summary>
+    /// Aviso numa linha: a faixa de fundo e a tira de texto. Parada quando cabe; senão entra pela direita e
+    /// vai passando, voltando de novo depois de um espaço. Só muda a posição a cada quadro (nada é redesenhado).
+    /// </summary>
+    void DrawTicker(SlideGpu slide, TickerStrip tk, (float Dx, float Dy, float Scale, float Opacity) t, double now)
+    {
+        if (t.Opacity <= 0.001f) return;
+        if (slide.BarSrv != null) DrawTexRect(slide.BarSrv, tk.BarRect, t.Dx, t.Dy, t.Opacity);
+        if (slide.TickerChunks.Count == 0) return;
+        if (!tk.Scrolls)
+        {
+            DrawStrip(slide, tk.X + t.Dx, tk.Y + t.Dy, tk.Height, t.Opacity);
+            return;
+        }
+        // começa já à vista, no começo do texto, e fica parado um instante para dar tempo de ler o início
+        double W = LyricsFeed.Width, period = tk.Width + tk.Gap;
+        if (slide.TickerLast is null) slide.TickerPos = W - tk.X;
+        // anda pelo tempo que passou (o aviso pode ser desenhado em mais de um telão no mesmo quadro)
+        if (slide.TickerLast is { } last && now > last && now - slide.Start > TickerHoldSeconds)
+        {
+            float speed = Math.Clamp(Overlay?.TickerSpeed ?? 150, 10, 2000);
+            slide.TickerPos += Math.Min(now - last, 0.25) * speed; // um engasgo não faz o texto pular
+        }
+        if (slide.TickerLast is null || now > slide.TickerLast) slide.TickerLast = now;
+        double pos = slide.TickerPos;
+        // cópias k = 0, 1, 2…, cada uma um período depois da outra; as que já saíram pela esquerda contam como voltas
+        int passes = pos < W + tk.Width ? 0 : (int)Math.Floor((pos - W - tk.Width) / period) + 1;
+        Volatile.Write(ref slide.Frame.TickerPasses, passes);
+        for (int k = passes; ; k++)
+        {
+            double x = W - pos + k * period;
+            if (x >= W) break;
+            DrawStrip(slide, (float)x + t.Dx, tk.Y + t.Dy, tk.Height, t.Opacity);
+        }
+    }
+
+    const double TickerHoldSeconds = 1.5;
+
+    void DrawStrip(SlideGpu slide, float x, float y, int height, float opacity)
+    {
+        foreach (var (_, srv, w) in slide.TickerChunks)
+        {
+            if (x + w > 0 && x < LyricsFeed.Width) DrawTexRect(srv, new RectangleF(x, y, w, height), 0, 0, opacity);
+            x += w;
+        }
+    }
+
+    /// <summary>Desenha uma textura inteira num retângulo da composição.</summary>
+    void DrawTexRect(ID3D11ShaderResourceView srv, RectangleF r, float dx, float dy, float opacity)
+    {
+        var p = new SpriteParams
+        {
+            ClipX = 0, ClipY = 0, ClipW = 1, ClipH = 1, Aspect = LyricsFeed.Width / (float)LyricsFeed.Height,
+            DestX = r.X, DestY = r.Y, DestW = r.Width, DestH = r.Height,
+            SrcX = 0, SrcY = 0, SrcW = 1, SrcH = 1,
+            TranslateX = dx, TranslateY = dy, Rotation = 0, Scale = 1,
+            PivotX = r.X + r.Width / 2, PivotY = r.Y + r.Height / 2,
+            Opacity = Math.Clamp(opacity, 0, 1), Brightness = 1,
+        };
+        _ctx!.UpdateSubresource(in p, _spriteCb!);
+        _ctx.PSSetShaderResource(0, srv);
+        _ctx.Draw(6, 0);
+    }
 
     void DrawSprite(ID3D11ShaderResourceView srv, RectangleF r, float dx, float dy, float rot, float scale, float opacity, float bright, float fx = 0, float fxForce = 0, float fxTime = 0)
     {
