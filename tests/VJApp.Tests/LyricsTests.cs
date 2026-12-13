@@ -79,4 +79,55 @@ public class LyricsTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Theory]
+    [InlineData(@"C:\Fundos\ceu.mp4", true)]
+    [InlineData("Show - mídia/cruz.PNG", true)]
+    [InlineData("Céu azul", false)]
+    [InlineData("fundo.mp4", false)] // sem pasta: é o nome de um clip do grid
+    [InlineData(@"C:\Docs\letra.txt", false)]
+    public void FundoArquivoOuClipDoGrid(string bg, bool file) => Assert.Equal(file, LyricsMedia.IsFile(bg));
+
+    [Fact]
+    public void FundoArquivoNoSlideEntraComoFundoDoSlide()
+    {
+        var s = Lyrics.Slides("{fundo: C:\\Fundos\\ceu.mp4}\nSanto")[0];
+        Assert.Equal(@"C:\Fundos\ceu.mp4", s.Background);
+    }
+
+    [Fact]
+    public void ArquivosDeFundoDaMusicaETrocaDeCaminho()
+    {
+        var song = new Song
+        {
+            Background = @"C:\A\musica.png",
+            Text = "[Verso]\n{fundo: C:\\A\\v1.mp4}\nLinha\n\n{fundo: Céu azul}\nOutra\n\n{FUNDO: D:\\B\\v2.mov}\nMais",
+        };
+        var when = song.UpdatedAt;
+        Assert.Equal([@"C:\A\musica.png", @"C:\A\v1.mp4", @"D:\B\v2.mov"], LyricsMedia.Files(song));
+        Assert.True(LyricsMedia.Rewrite(song, f => "Show - mídia/" + f.Split('\\').Last()));
+        Assert.Equal("Show - mídia/musica.png", song.Background);
+        Assert.Contains("{fundo: Show - mídia/v1.mp4}", song.Text);
+        Assert.Contains("{fundo: Céu azul}", song.Text);   // clip do grid: não muda
+        Assert.Contains("{FUNDO: Show - mídia/v2.mov}", song.Text);
+        Assert.Equal(when, song.UpdatedAt);                  // o mesmo fundo em outro lugar não é edição
+        Assert.False(LyricsMedia.Rewrite(song, _ => null));
+    }
+
+    [Fact]
+    public void AchaOFundoNaPastaDeMidiaQuandoOCaminhoEDeOutroComputador()
+    {
+        var have = new HashSet<string> { Path.Combine("proj", "Show - mídia", "v1.mp4") };
+        Assert.Equal(Path.Combine("proj", "Show - mídia", "v1.mp4"),
+            LyricsMedia.Locate(@"C:\Users\Outro\Drive\Show - mídia\v1.mp4", "proj", Path.Combine("proj", "Show - mídia"), have.Contains));
+        Assert.Null(LyricsMedia.Locate(@"C:\x\nada.mp4", "proj", Path.Combine("proj", "Show - mídia"), have.Contains));
+    }
+
+    [Fact]
+    public void FormatacaoPropriaNaoApareceNoTelao()
+    {
+        var s = Lyrics.Slides("[Refrão final]\n{iguais: não}\n<cor #FF0000>Santo</cor>")[0];
+        Assert.Equal("<cor #FF0000>Santo</cor>", s.Text);
+        Assert.Equal("Refrão final", s.Label);
+    }
 }

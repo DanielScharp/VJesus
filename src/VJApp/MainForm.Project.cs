@@ -89,6 +89,11 @@ sealed partial class MainForm
             int songsAdded = 0, songsUpdated = 0, scenesAdded = 0, plansAdded = 0, attacksAdded = 0;
             if (proj.Lyrics != null)
             {
+                // fundos-arquivo das letras: o caminho relativo (ou de outro computador) vira o deste, na pasta de mídia
+                var projDir = Path.GetDirectoryName(Path.GetFullPath(file))!;
+                var projMedia = MediaDirFor(file);
+                foreach (var song in proj.Lyrics.Songs)
+                    LyricsMedia.Rewrite(song, f => LyricsMedia.Locate(f, projDir, projMedia) ?? (Path.IsPathRooted(f) ? null : Path.GetFullPath(Path.Combine(projDir, f))));
                 songMap = ProjectMerge.MergeLyrics(_lyrics, proj.Lyrics, out songsAdded, out songsUpdated, out scenesAdded);
                 if (songsAdded + songsUpdated + scenesAdded > 0) { ScheduleLyricsSave(); SaveLyricsNow(wait: false); }
             }
@@ -200,12 +205,20 @@ sealed partial class MainForm
                 var name = c.Kind == ClipKind.Video && names.TryGetValue(SafeFullPath(c.Path), out var n) ? n : Path.GetFileName(c.Path);
                 c.Path = Path.Combine(mediaName, name); // relativo ao .vjproj
             }
-        return SerializeProject(comp);
+        // fundos da letra que são arquivos (imagem/vídeo escolhidos no slide ou na música): relativos, como os do grid
+        LyricsLibrary? lyrics = null;
+        if (_lyrics.Songs.Any(s => LyricsMedia.Files(s).Any()))
+        {
+            lyrics = JsonSerializer.Deserialize<LyricsLibrary>(JsonSerializer.Serialize(_lyrics, ProjectJson), ProjectJson)!;
+            foreach (var song in lyrics.Songs)
+                LyricsMedia.Rewrite(song, f => Path.IsPathRooted(f) && names.TryGetValue(SafeFullPath(f), out var n) ? Path.Combine(mediaName, n) : null);
+        }
+        return SerializeProject(comp, lyrics);
     }
 
-    string SerializeProject(Composition comp) => JsonSerializer.Serialize(new ProjectFile
+    string SerializeProject(Composition comp, LyricsLibrary? lyrics = null) => JsonSerializer.Serialize(new ProjectFile
     {
-        Composition = comp, Mapping = _mapping, Lyrics = _lyrics, Stage = _stage, Attacks = _attackLib, Service = _service,
+        Composition = comp, Mapping = _mapping, Lyrics = lyrics ?? _lyrics, Stage = _stage, Attacks = _attackLib, Service = _service,
     }, ProjectJson);
 
     /// <summary>Caminhos relativos viram absolutos; um vídeo que sumiu do lugar é procurado na pasta de mídia do projeto.</summary>
@@ -321,8 +334,13 @@ sealed partial class MainForm
 
     /// <summary>Nome de cada vídeo/imagem do grid dentro da pasta de mídia (nomes repetidos ganham " (2)").</summary>
     Dictionary<string, string> MediaNames(string path) => ProjectMedia.AssignNames(
-        AllClips(_comp).Where(c => c?.Kind == ClipKind.Video && !string.IsNullOrEmpty(c.Path) && File.Exists(c.Path)).Select(c => c!.Path!),
+        AllClips(_comp).Where(c => c?.Kind == ClipKind.Video && !string.IsNullOrEmpty(c.Path) && File.Exists(c.Path)).Select(c => c!.Path!)
+            .Concat(LyricsBackgroundFiles()),
         MediaDirFor(path));
+
+    /// <summary>Imagens e vídeos escolhidos como fundo direto na letra (vão para a pasta de mídia junto com os do grid).</summary>
+    IEnumerable<string> LyricsBackgroundFiles() =>
+        _lyrics.Songs.SelectMany(LyricsMedia.Files).Where(f => Path.IsPathRooted(f) && File.Exists(f));
 
     /// <summary>O que falta copiar para a pasta do projeto (vídeos, imagens, apresentações e as fontes importadas).</summary>
     MediaCopy PrepareMediaCopy(string path)
@@ -381,6 +399,11 @@ sealed partial class MainForm
                 c.Path = dest;
         _comp.Save(Composition.DefaultPath);
         SendComposition();
+        // fundos da letra também passam a usar a cópia (a data da música não muda: é o mesmo fundo)
+        bool songs = false;
+        foreach (var song in _lyrics.Songs)
+            songs |= LyricsMedia.Rewrite(song, f => Path.IsPathRooted(f) && map.TryGetValue(SafeFullPath(f), out var d) ? d : null);
+        if (songs) { ScheduleLyricsSave(); SendLyricsLibrary(); }
     }
 
     /// <summary>Fontes que vieram na pasta do projeto e este computador ainda não tem entram no VJesus.</summary>

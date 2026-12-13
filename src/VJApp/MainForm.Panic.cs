@@ -279,6 +279,15 @@ sealed partial class MainForm
             foreach (var item in state.Layers)
             {
                 if (item.Layer >= _comp.Layers.Count) continue;
+                if (item.DeckId == LyricsBgDeck)
+                {
+                    // fundo-arquivo escolhido na letra (não está no grid)
+                    if (item.Path == null || !File.Exists(item.Path)) continue;
+                    Trigger(item.Layer, item.Column, Clip.FromFile(item.Path), LyricsBgDeck);
+                    if (item.Position > 1 && _players[item.Layer] is { } bp) bp.Seek(item.Position);
+                    restored++;
+                    continue;
+                }
                 var deck = _comp.Decks.FirstOrDefault(d => d.Id == item.DeckId) ?? _comp.Current;
                 if (deck == _comp.Current) _comp.StoreDeck();
                 var clip = item.Layer < deck.Clips.Count && item.Column >= 0 && item.Column < deck.Clips[item.Layer].Length

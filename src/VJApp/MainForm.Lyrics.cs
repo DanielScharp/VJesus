@@ -102,6 +102,23 @@ sealed partial class MainForm
                 UpdateLyricsOutput(quiet: true);
                 break;
             }
+            case "lyricsPickBackground":
+            {
+                // fundo direto na letra: imagem ou vídeo do computador (a música ou um slide)
+                using var dlg = new OpenFileDialog
+                {
+                    Title = "Fundo da letra: imagem ou vídeo",
+                    Filter = "Imagens e vídeos|" + string.Join(";", LyricsMedia.Extensions.Select(e => "*" + e)) + "|Todos os arquivos|*.*",
+                };
+                if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                if (!LyricsMedia.IsFile(dlg.FileName))
+                {
+                    Send(new { type = "error", message = "Escolha uma imagem (png, jpg…) ou um vídeo (mp4, mov…)." });
+                    return;
+                }
+                Send(new { type = "lyricsBackgroundPicked", requestId = (string?)msg["requestId"], path = dlg.FileName });
+                break;
+            }
             case "lyricsToGrid":
             {
                 // coloca o clip "Letras" na célula pedida e já toca
@@ -128,8 +145,39 @@ sealed partial class MainForm
         _liveText = slides[_liveSlide].Text;
         _blank = false;
         if (fire) FireActions(slides[_liveSlide].Actions, $"{song.Title}, slide {_liveSlide + 1}");
+        UpdateLyricsOutput(); // antes do fundo: garante o clip Letras no ar (o fundo-arquivo entra na layer de baixo dele)
         ApplyLyricsBackground(slides[_liveSlide].BackgroundFor(song), warn: fire);
-        UpdateLyricsOutput();
+    }
+
+    /// <summary>"Aba" de mentira dos fundos-arquivo da letra: não acendem nenhuma célula do grid.</summary>
+    const string LyricsBgDeck = "letra-fundo";
+
+    /// <summary>
+    /// Fundo-arquivo (imagem ou vídeo escolhido na letra): toca na layer logo abaixo do clip Letras, como se fosse
+    /// um clip, com a transição da layer. Achar o arquivo: o caminho; senão a cópia na pasta de mídia do projeto.
+    /// </summary>
+    void ApplyLyricsFileBackground(string background, bool warn)
+    {
+        string? projectDir = _projectPath != null ? Path.GetDirectoryName(Path.GetFullPath(_projectPath)) : null;
+        string? mediaDir = _projectPath != null ? MediaDirFor(_projectPath) : null;
+        if (LyricsMedia.Locate(background, projectDir, mediaDir) is not { } file)
+        {
+            if (warn) Send(new { type = "error", message = $"Fundo da letra: não achei o arquivo {Path.GetFileName(background.Replace('\\', '/'))}. Escolha de novo no ✎ do slide." });
+            return;
+        }
+        int lyricsLayer = _comp.Layers.FindIndex(l => l.PlayingClip?.Kind == ClipKind.Lyrics);
+        if (lyricsLayer < 0) return;
+        if (lyricsLayer == 0)
+        {
+            if (warn) Send(new { type = "error", message = "Para o fundo da letra aparecer, o clip Letras precisa estar numa layer de cima (o fundo entra na layer logo abaixo dele)." });
+            return;
+        }
+        int layer = lyricsLayer - 1;
+        var now = _comp.Layers[layer];
+        if (now.ActiveDeck == LyricsBgDeck && now.PlayingClip?.Path is { } playing
+            && string.Equals(SafeFullPath(playing), SafeFullPath(file), StringComparison.OrdinalIgnoreCase)) return; // já está no ar
+        Trigger(layer, 0, Clip.FromFile(file), LyricsBgDeck);
+        SendComposition(withThumbs: false);
     }
 
     /// <summary>
@@ -139,6 +187,7 @@ sealed partial class MainForm
     void ApplyLyricsBackground(string? name, bool warn)
     {
         if (name == null) return;
+        if (LyricsMedia.IsFile(name)) { ApplyLyricsFileBackground(name, warn); return; }
         if (ClipFind.ByName(_comp, name) is not { } hit)
         {
             if (warn) Send(new { type = "error", message = $"Fundo \"{name}\": não achei um clip com esse nome no grid." });
