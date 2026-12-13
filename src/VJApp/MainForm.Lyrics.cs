@@ -312,7 +312,7 @@ sealed partial class MainForm
     void SendLyricsLibrary() => Send(new
     {
         type = "lyricsLibrary",
-        songs = _lyrics.Songs.OrderBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase),
+        songs = _lyrics.Songs.OrderByDescending(s => s.Favorite).ThenBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase),
         style = _lyrics.Style,
         scenes = _lyrics.Scenes,
     });

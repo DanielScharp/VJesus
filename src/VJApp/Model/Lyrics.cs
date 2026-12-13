@@ -28,6 +28,8 @@ sealed class Song
     /// Guardado como veio da interface; quem desenha é a página da animação.
     /// </summary>
     public System.Text.Json.Nodes.JsonNode? Kinetic { get; set; }
+    /// <summary>Favorita: aparece no topo da lista de músicas.</summary>
+    public bool Favorite { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.Now;
 }
 

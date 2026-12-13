@@ -62,11 +62,22 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
     try { localStorage.setItem('lyrics-preview-first', on ? '1' : '0') } catch { /* sem armazenamento */ }
   }
 
+  // favoritas sempre no topo (na ordem de título), depois as outras
   const filtered = useMemo(() => {
     const q = normalize(query.trim())
-    if (!q) return songs
-    return songs.filter((s) => normalize(`${s.title} ${s.artist} ${stripTags(s.text)}`).includes(q))
+    const found = q ? songs.filter((s) => normalize(`${s.title} ${s.artist} ${stripTags(s.text)}`).includes(q)) : songs
+    return [...found.filter((s) => s.favorite), ...found.filter((s) => !s.favorite)]
   }, [songs, query])
+  const favCount = useMemo(() => songs.filter((s) => s.favorite).length, [songs])
+  const [songMenu, setSongMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  useEffect(() => {
+    if (!songMenu) return
+    const close = () => setSongMenu(null)
+    window.addEventListener('click', close)
+    window.addEventListener('blur', close)
+    window.addEventListener('keydown', close)
+    return () => { window.removeEventListener('click', close); window.removeEventListener('blur', close); window.removeEventListener('keydown', close) }
+  }, [songMenu])
 
   const song = songs.find((s) => s.id === selectedId) ?? null
   const slides = useMemo(() => (song ? splitSlides(song.text) : []), [song])
@@ -121,6 +132,8 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
   }
 
   const saveSong = (s: Song) => send({ type: 'lyricsSave', song: s })
+  const toggleFavorite = (s: Song) => saveSong({ ...s, favorite: !s.favorite })
+  const menuSong = songMenu ? songs.find((s) => s.id === songMenu.id) : undefined
 
   return (
     <div className="lyrics" ref={rootRef}>
@@ -134,11 +147,16 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
           <button className="small primary" onClick={() => setWebOpen(true)}>Buscar na internet…</button>
         </div>
         <div className="song-list">
-          {filtered.map((s) => (
-            <div key={s.id} className={`song ${s.id === selectedId ? 'active' : ''} ${s.id === state.songId ? 'live' : ''}`}
+          {filtered.map((s, i) => (
+            <div key={s.id} className={`song ${s.id === selectedId ? 'active' : ''} ${s.id === state.songId ? 'live' : ''} ${s.favorite ? 'favorite' : ''} ${!s.favorite && i > 0 && filtered[i - 1].favorite ? 'after-favorites' : ''}`}
               onClick={() => { setSelectedId(s.id); setEditing(null); setEditingSlide(null) }}
-              onDoubleClick={() => send({ type: 'lyricsShow', songId: s.id, slide: 0 })}>
-              <strong>{s.title}</strong>
+              onDoubleClick={() => send({ type: 'lyricsShow', songId: s.id, slide: 0 })}
+              onContextMenu={(e) => { e.preventDefault(); setSongMenu({ id: s.id, x: e.clientX, y: e.clientY }) }}>
+              <strong>
+                <button className={`fav-star ${s.favorite ? 'on' : ''}`} title={s.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+                  onClick={(e) => { e.stopPropagation(); toggleFavorite(s) }} onDoubleClick={(e) => e.stopPropagation()}>{s.favorite ? '★' : '☆'}</button>
+                {s.title}
+              </strong>
               {s.artist && <span>{s.artist}</span>}
             </div>
           ))}
@@ -149,7 +167,17 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
           </div>
         )}
         </div>
-        <p className="meta">{songs.length} música(s). Duplo clique projeta o primeiro slide.</p>
+        {songMenu && menuSong && (
+          <div className="menu" style={{ left: Math.min(songMenu.x, window.innerWidth - 220), top: Math.min(songMenu.y, window.innerHeight - 120) }} onClick={(e) => e.stopPropagation()}>
+            <button onClick={() => { toggleFavorite(menuSong); setSongMenu(null) }}>{menuSong.favorite ? '☆ Remover dos favoritos' : '★ Adicionar aos favoritos'}</button>
+            <button onClick={() => { setSelectedId(menuSong.id); setEditing({ ...menuSong }); setEditingSlide(null); setSongMenu(null) }}>Editar letra</button>
+            <button className="danger" onClick={() => {
+              setSongMenu(null)
+              if (window.confirm(`Excluir "${menuSong.title}"?`)) { send({ type: 'lyricsDelete', id: menuSong.id }); if (selectedId === menuSong.id) setSelectedId(null) }
+            }}>Excluir</button>
+          </div>
+        )}
+        <p className="meta">{songs.length} música(s){favCount > 0 && `, ${favCount} favorita(s) no topo`}. Duplo clique projeta o primeiro slide; botão direito ou ☆ favorita.</p>
       </section>
 
       <Splitter container={rootRef} measure={() => rootRef.current?.querySelector('.lyrics-library') ?? null} cssVar="--lyr-left" storageKey="tamanho.letras.esquerda" dir={1} min={200}
@@ -176,6 +204,9 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
             <div className="effects-head">
               <h2><span className="fx-target">{song.title}</span>{song.artist && <> · {song.artist}</>}</h2>
               <span className="row">
+                <button className={`small ${song.favorite ? 'active' : ''}`} title={song.favorite ? 'Tirar do topo da lista' : 'Deixar no topo da lista'} onClick={() => toggleFavorite(song)}>
+                  {song.favorite ? '★ Remover dos favoritos' : '☆ Adicionar aos favoritos'}
+                </button>
                 <button className="small" onClick={() => setEditing({ ...song })}>Editar letra</button>
                 <button className="small danger-text" onClick={() => {
                   if (window.confirm(`Excluir "${song.title}"?`)) { send({ type: 'lyricsDelete', id: song.id }); setSelectedId(null) }

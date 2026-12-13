@@ -35,6 +35,16 @@ public class ProjectMergeTests
     }
 
     [Fact]
+    public void FavoritaMarcadaEmOutroPcChega()
+    {
+        var local = new LyricsLibrary { Songs = [new Song { Id = "f", Title = "Favorita", Text = "t", UpdatedAt = Old }] };
+        var project = new LyricsLibrary { Songs = [new Song { Id = "f", Title = "Favorita", Text = "t", Favorite = true, UpdatedAt = Newer }] };
+        ProjectMerge.MergeLyrics(local, project, out _, out var updated, out _);
+        Assert.Equal(1, updated);
+        Assert.True(local.Songs[0].Favorite);
+    }
+
+    [Fact]
     public void MusicaSoDoComputadorContinua() => Assert.Contains(MergeSample().local.Songs, s => s.Id == "c");
 
     [Fact]
