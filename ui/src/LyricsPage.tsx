@@ -1,7 +1,7 @@
 import { ColorInput } from './ColorInput'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { send, type Composition, type LyricScene, type LyricStyle, type LyricsState, type Song } from './bridge'
-import { backgroundChoices, maxLinesPerSlide, mergeSlideWithNext, normalize, rechunkLyrics, replaceSlide, splitSlideAt, SLIDE_TRANSITIONS, splitSlides, stripTags, WORD_ANIMS, type Slide } from './lyrics'
+import { onMessage, send, type Composition, type LyricScene, type LyricStyle, type LyricsState, type Song } from './bridge'
+import { backgroundChoices, backgroundLabel, copyFormatting, isFileBackground, repeatGroups, sameFormatting, sameLyricSlides, maxLinesPerSlide, mergeSlideWithNext, normalize, rechunkLyrics, replaceSlide, splitSlideAt, SLIDE_TRANSITIONS, splitSlides, stripTags, WORD_ANIMS, type Slide } from './lyrics'
 import { OutActionsEditor } from './OutActions'
 import { RichText } from './RichText'
 import { matches } from './shortcuts'
@@ -81,6 +81,7 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
 
   const song = songs.find((s) => s.id === selectedId) ?? null
   const slides = useMemo(() => (song ? splitSlides(song.text) : []), [song])
+  const repeats = useMemo(() => repeatGroups(slides), [slides])
   const liveHere = song != null && state.songId === song.id
   const songScene = scenes.find((s) => s.id === song?.sceneId)
   const bgChoices = useMemo(() => backgroundChoices(comp), [comp])
@@ -193,9 +194,13 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
         ) : song && editingSlide !== null && slides[editingSlide] ? (
           <SlideEditor index={editingSlide} slide={slides[editingSlide]} scenes={scenes} fonts={fonts}
             songSceneName={songScene?.name ?? 'Padrão'} songBackground={song.background ?? null} backgrounds={bgChoices}
+            same={sameLyricSlides(slides, editingSlide)}
             onCancel={() => setEditingSlide(null)}
-            onSave={(sl, project) => {
-              saveSong({ ...song, text: replaceSlide(song.text, editingSlide, sl) })
+            onSave={(sl, project, copy) => {
+              let text = replaceSlide(song.text, editingSlide, sl)
+              // refrão que repete: a mesma formatação vai para os slides com a mesma letra
+              if (copy && copy.targets.length > 0) { setUndo({ id: song.id, text: song.text }); text = copyFormatting(text, sl, copy.targets, copy.look) }
+              saveSong({ ...song, text })
               if (project) send({ type: 'lyricsShow', songId: song.id, slide: editingSlide })
               else setEditingSlide(null)
             }} />
@@ -225,7 +230,7 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
               Fundo da música:
               <BackgroundSelect value={song.background ?? null} choices={bgChoices} emptyLabel="O que estiver no grid"
                 onChange={(background) => saveSong({ ...song, background })} />
-              <span className="meta">o clip do grid entra quando a música vai ao ar; cada slide pode ter o seu (✎)</span>
+              <span className="meta">um clip do grid ou uma imagem/vídeo do computador, entra quando a música vai ao ar; cada slide pode ter o seu (✎)</span>
             </div>
             <div className={`song-kinetic ${song.kinetic?.enabled ? 'on' : ''}`}>
               <span>✨ Animação de letra:</span>
@@ -250,7 +255,7 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
               {undo?.id === song.id && undo.text !== song.text && (
                 <button className="small" onClick={() => { saveSong({ ...song, text: undo.text }); setUndo(null) }}>↶ Desfazer</button>
               )}
-              <span className="meta">{slides.length} slides · até {maxLinesPerSlide(song.text)} linhas · nos slides: ✂ divide ao meio, ⤓ junta com o próximo</span>
+              <span className="meta">{slides.length} slides · até {maxLinesPerSlide(song.text)} linhas · nos slides: ✂ divide ao meio, ⤓ junta com o próximo{repeats.size > 0 && ', 🔁 mesma letra de outro slide, ⧉ copia a formatação para os iguais'}</span>
             </div>
             <div className="slide-view">
               <span className="seg">
@@ -267,6 +272,9 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
             <div className={`slides ${view === 'list' ? 'as-list' : ''}`} style={{ '--slide-w': `${tile}px`, '--slide-font': `${Math.round(12 + (tile - 160) / 26)}px` } as React.CSSProperties}>
               {slides.map((sl, i) => {
                 const custom = Object.keys(sl.overrides).length > 0
+                const group = repeats.get(i)
+                const others = group?.filter((j) => j !== i) ?? []
+                const differs = others.filter((j) => !sameFormatting(sl, slides[j], true))
                 return (
                   <div key={i} className={`slide ${liveHere && state.slide === i ? (state.blank ? 'live blank' : 'live') : ''} ${armedSlide === i ? 'armed' : ''}`}
                     onClick={() => { if (previewFirst) setArmed(i); else send({ type: 'lyricsShow', songId: song.id, slide: i }) }}
@@ -275,7 +283,20 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
                       {i + 1}{sl.label && ` · ${sl.label}`}
                       {sl.scene && <em className="badge">{sl.scene}</em>}
                       {custom && <em className="badge">ajustado</em>}
-                      {sl.background && <em className="badge" title={`Fundo: ${sl.background}`}>🖼 {sl.background}</em>}
+                      {sl.background && <em className="badge" title={`Fundo: ${sl.background}`}>{isFileBackground(sl.background) ? '📁' : '🖼'} {backgroundLabel(sl.background)}</em>}
+                      {group && (
+                        <em className="badge" title={`Mesma letra dos slides ${others.map((j) => j + 1).join(', ')}${differs.length ? `. ${differs.length} com formatação diferente.` : ', com a mesma formatação.'}`}>
+                          🔁 {group.indexOf(i) + 1}/{group.length}
+                        </em>
+                      )}
+                      {differs.length > 0 && (
+                        <button className="small edit" title={`Copiar a formatação deste slide (cores, efeitos, cena, fundo e ajustes) para os slides ${differs.map((j) => j + 1).join(', ')}, que têm a mesma letra`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setUndo({ id: song.id, text: song.text })
+                            saveSong({ ...song, text: copyFormatting(song.text, sl, differs, true) })
+                          }}>⧉</button>
+                      )}
                       {sl.actions.length > 0 && <em className="badge" title={sl.actions.join('\n')}>💡 {sl.actions.length}</em>}
                       <button className="small edit" title="Dividir este slide ao meio"
                         disabled={sl.text.split('\n').filter((l) => l.trim()).length < 2}
@@ -470,26 +491,45 @@ function SongEditor({ song, onSave, onCancel }: { song: Song; onSave: (s: Song) 
 const SIZES = [['70%', 'Menor'], ['85%', 'Pouco menor'], ['115%', 'Pouco maior'], ['130%', 'Maior'], ['160%', 'Bem maior']]
 
 /** Editor de um slide só: texto com barra de formatação, cena do slide e ajustes que valem só aqui. */
-/** Escolha do fundo (um clip do grid pelo nome). Nome que sumiu do grid continua aparecendo, marcado. */
+const PICK_FILE = '\u0000arquivo'
+
+/** Escolha do fundo: um clip do grid pelo nome ou uma imagem/vídeo do computador. Nome que sumiu do grid continua aparecendo, marcado. */
 function BackgroundSelect({ value, choices, emptyLabel, onChange }: {
   value: string | null; choices: ReturnType<typeof backgroundChoices>; emptyLabel: string; onChange: (v: string | null) => void
 }) {
-  const missing = value && !choices.some((c) => normalize(c.name) === normalize(value))
-  const dup = choices.find((c) => value && normalize(c.name) === normalize(value) && c.count > 1)
+  const file = isFileBackground(value)
+  const missing = value && !file && !choices.some((c) => normalize(c.name) === normalize(value))
+  const dup = choices.find((c) => value && !file && normalize(c.name) === normalize(value) && c.count > 1)
+  // imagem ou vídeo do computador: o VJesus abre a janela de escolher arquivo e devolve o caminho
+  const waiting = useRef<(() => void) | null>(null)
+  useEffect(() => () => waiting.current?.(), [])
+  const pickFile = () => {
+    waiting.current?.()
+    const id = newId()
+    const off = onMessage((m) => {
+      if (m.type === 'lyricsBackgroundPicked' && m.requestId === id) { off(); waiting.current = null; onChange(m.path) }
+    })
+    waiting.current = off
+    send({ type: 'lyricsPickBackground', requestId: id })
+  }
   return (
     <>
-      <select value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
+      <select value={value ?? ''} onChange={(e) => { if (e.target.value === PICK_FILE) pickFile(); else onChange(e.target.value || null) }}>
         <option value="">{emptyLabel}</option>
+        {file && <option value={value!}>📁 {backgroundLabel(value!)} (imagem/vídeo do computador)</option>}
+        <option value={PICK_FILE}>📁 Escolher imagem ou vídeo do computador…</option>
+        {choices.length > 0 && <option disabled>── clips do grid ──</option>}
         {choices.map((c) => <option key={c.name} value={c.name}>{c.name} ({c.where}){c.count > 1 ? ` · ${c.count} com esse nome` : ''}</option>)}
         {missing && <option value={value!}>{value} (não está no grid)</option>}
       </select>
+      {file && <span className="meta" title={value!}>vai junto para a pasta de mídia do projeto ao salvar</span>}
       {missing && <span className="warn-text">não há clip "{value}" no grid</span>}
       {dup && <span className="warn-text">há {dup.count} clips com esse nome: entra o primeiro (renomeie para escolher)</span>}
     </>
   )
 }
 
-function SlideEditor({ index, slide, scenes, fonts, songSceneName, songBackground, backgrounds, onSave, onCancel }: {
+function SlideEditor({ index, slide, scenes, fonts, songSceneName, songBackground, backgrounds, same, onSave, onCancel }: {
   index: number
   slide: Slide
   scenes: LyricScene[]
@@ -497,10 +537,18 @@ function SlideEditor({ index, slide, scenes, fonts, songSceneName, songBackgroun
   songSceneName: string
   songBackground: string | null
   backgrounds: ReturnType<typeof backgroundChoices>
-  onSave: (s: Slide, project: boolean) => void
+  /** outros slides com a mesma letra (refrão que repete) */
+  same: number[]
+  onSave: (s: Slide, project: boolean, copy: { targets: number[]; look: boolean } | null) => void
   onCancel: () => void
 }) {
   const [draft, setDraft] = useState<Slide>(slide)
+  // refrão que repete: aplicar a mesma formatação nos slides com a mesma letra (lembrado neste computador)
+  const [copySame, setCopySame] = useState(() => { try { return localStorage.getItem('letras.iguais.texto') !== '0' } catch { return true } })
+  const [copyLook, setCopyLook] = useState(() => { try { return localStorage.getItem('letras.iguais.tudo') === '1' } catch { return false } })
+  const remember = (k: string, v: boolean) => { try { localStorage.setItem(k, v ? '1' : '0') } catch { /* sem armazenamento */ } }
+  const copy = same.length > 0 && copySame ? { targets: same, look: copyLook } : null
+  const sameList = same.map((j) => j + 1).join(', ')
   const [color, setColor] = useState('#FFCC00')
   const [animType, setAnimType] = useState('balancar')
   const [animIntensity, setAnimIntensity] = useState(1)
@@ -626,13 +674,27 @@ function SlideEditor({ index, slide, scenes, fonts, songSceneName, songBackgroun
             <option value="nao">Sem caixa</option>
           </select>
         </label>
+        {same.length > 0 && (
+          <div className="same-lyrics">
+            <h3>🔁 Mesma letra {same.length === 1 ? `do slide ${sameList}` : `dos slides ${sameList}`}</h3>
+            <label className="check">
+              <input type="checkbox" checked={copySame} onChange={(e) => { setCopySame(e.target.checked); remember('letras.iguais.texto', e.target.checked) }} />
+              Aplicar a formatação deste texto (cores, efeitos, tamanhos e fontes dos trechos) {same.length === 1 ? 'nele' : 'neles'} também
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={copySame && copyLook} disabled={!copySame} onChange={(e) => { setCopyLook(e.target.checked); remember('letras.iguais.tudo', e.target.checked) }} />
+              Copiar também a cena, o fundo e os ajustes deste slide
+            </label>
+            <p className="meta">O nome da seção e os comandos de luz de cada slide não mudam. Se você mudar as palavras aqui, elas mudam lá também.</p>
+          </div>
+        )}
         <h3>Ao entrar no ar (luz e outros sistemas)</h3>
         <OutActionsEditor what="slide" actions={draft.actions} onChange={(actions) => setDraft({ ...draft, actions })} />
       </div>
 
       <div className="row">
-        <button className="active" onClick={() => onSave(draft, false)}>Salvar</button>
-        <button onClick={() => onSave(draft, true)}>Salvar e projetar</button>
+        <button className="active" onClick={() => onSave(draft, false, copy)}>{copy ? `Salvar (e nos slides ${sameList})` : 'Salvar'}</button>
+        <button onClick={() => onSave(draft, true, copy)}>Salvar e projetar</button>
         <button onClick={onCancel}>Voltar</button>
       </div>
     </div>

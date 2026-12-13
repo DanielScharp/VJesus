@@ -124,7 +124,7 @@ export type StreamSend = {
 export type StreamingInfo = { sends: StreamSend[]; ndiAvailable: boolean }
 
 export type Song = { id: string; title: string; artist: string; text: string; sceneId?: string | null; updatedAt?: string; kinetic?: SongKinetic | null
-  /** fundo da música inteira: nome de um clip do grid (null = o que estiver no grid) */
+  /** fundo da música inteira: nome de um clip do grid ou caminho de uma imagem/vídeo (null = o que estiver no grid) */
   background?: string | null
   /** favorita: fica no topo da lista de músicas */
   favorite?: boolean }
@@ -278,6 +278,7 @@ export type EngineMessage =
   | { type: 'lyricsLibrary'; songs: Song[]; style: LyricStyle; scenes: LyricScene[] }
   /** uma música salva (nova ou editada): só ela, não a biblioteca inteira */
   | { type: 'lyricsSong'; song: Song }
+  | { type: 'lyricsBackgroundPicked'; requestId: string | null; path: string }
   | { type: 'lyricsSongRemoved'; id: string }
   | { type: 'lyricsScenes'; style: LyricStyle; scenes: LyricScene[] }
   /** tamanho (%) e alto contraste da tela de controle, salvos neste PC */
@@ -349,6 +350,7 @@ export type UiMessage =
   | { type: 'lyricsSceneSave'; scene: LyricScene }
   | { type: 'lyricsSceneDelete'; id: string }
   | ({ type: 'lyricsToGrid' } & Cell)
+  | { type: 'lyricsPickBackground'; requestId: string }
   | { type: 'stageConfig'; config: StageConfig }
   | { type: 'stageTimer'; action?: 'start' | 'pause' | 'toggle' | 'reset'; mode?: 'stopwatch' | 'countdown'; durationSeconds?: number }
   | { type: 'stageAlert' | 'stageMessage'; text: string | null }

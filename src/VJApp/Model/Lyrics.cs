@@ -242,3 +242,82 @@ static class Lyrics
         return new string(d.Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).ToArray());
     }
 }
+
+/// <summary>
+/// Fundo da letra que é um arquivo do computador (imagem ou vídeo), não um clip do grid:
+/// <c>{fundo: C:\Fundos\ceu.mp4}</c> num slide ou em <see cref="Song.Background"/>.
+/// No .vjproj o caminho fica relativo à pasta "&lt;projeto&gt; - mídia", como os vídeos do grid.
+/// </summary>
+static class LyricsMedia
+{
+    public static readonly string[] Extensions =
+        [".mp4", ".mov", ".m4v", ".mkv", ".avi", ".wmv", ".webm", ".mpg", ".mpeg", ".mxf", ".ts",
+         ".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif", ".tif", ".tiff"];
+
+    static readonly Regex FundoLine = new(@"^(\s*\{\s*fundo\s*:\s*)([^}]*?)(\s*\}\s*)$", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Multiline);
+
+    /// <summary>O fundo é um arquivo (tem pasta no caminho e extensão de imagem/vídeo)? Senão é o nome de um clip do grid.</summary>
+    public static bool IsFile(string? background)
+    {
+        if (string.IsNullOrWhiteSpace(background)) return false;
+        var b = background.Trim();
+        if (!(b.Contains('\\') || b.Contains('/'))) return false;
+        return Extensions.Contains(System.IO.Path.GetExtension(b).ToLowerInvariant());
+    }
+
+    /// <summary>Todos os arquivos usados como fundo numa música (o da música e os dos slides).</summary>
+    public static IEnumerable<string> Files(Song song)
+    {
+        if (IsFile(song.Background)) yield return song.Background!.Trim();
+        foreach (Match m in FundoLine.Matches(song.Text.Replace("\r\n", "\n")))
+            if (IsFile(m.Groups[2].Value)) yield return m.Groups[2].Value.Trim();
+    }
+
+    /// <summary>
+    /// Troca os caminhos dos fundos-arquivo da música (texto e fundo da música). <paramref name="map"/> devolve o
+    /// caminho novo ou null para manter. Não mexe na data da música: é o mesmo fundo, só em outro lugar.
+    /// </summary>
+    public static bool Rewrite(Song song, Func<string, string?> map)
+    {
+        bool changed = false;
+        if (IsFile(song.Background) && map(song.Background!.Trim()) is { } bg && bg != song.Background)
+        {
+            song.Background = bg;
+            changed = true;
+        }
+        var text = FundoLine.Replace(song.Text.Replace("\r\n", "\n"), m =>
+        {
+            var v = m.Groups[2].Value.Trim();
+            if (!IsFile(v) || map(v) is not { } to || to == v) return m.Value;
+            changed = true;
+            return m.Groups[1].Value + to.Replace('{', ' ').Replace('}', ' ').Replace('\n', ' ').Trim() + m.Groups[3].Value;
+        });
+        if (changed) song.Text = text;
+        return changed;
+    }
+
+    /// <summary>
+    /// Onde está o arquivo neste computador: o próprio caminho; relativo = ao lado do .vjproj; senão a cópia com o
+    /// mesmo nome na pasta de mídia do projeto (o caminho veio de outro computador). null = não achou.
+    /// </summary>
+    public static string? Locate(string background, string? projectDir, string? mediaDir, Func<string, bool>? exists = null)
+    {
+        exists ??= File.Exists;
+        var b = background.Trim();
+        string? full = null;
+        try
+        {
+            full = System.IO.Path.IsPathRooted(b) ? b : projectDir != null ? System.IO.Path.GetFullPath(System.IO.Path.Combine(projectDir, b)) : null;
+        }
+        catch { /* caminho inválido */ }
+        if (full != null && exists(full)) return full;
+        if (mediaDir != null)
+        {
+            // o nome do arquivo, venha o caminho do Windows ou não
+            var name = b.Replace('\\', '/').Split('/').Last();
+            var local = System.IO.Path.Combine(mediaDir, name);
+            if (exists(local)) return local;
+        }
+        return null;
+    }
+}

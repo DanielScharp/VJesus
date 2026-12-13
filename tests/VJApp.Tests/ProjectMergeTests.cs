@@ -45,6 +45,16 @@ public class ProjectMergeTests
     }
 
     [Fact]
+    public void FundoDaMusicaTrocadoEmOutroPcChega()
+    {
+        var local = new LyricsLibrary { Songs = [new Song { Id = "f", Title = "Fundo", Text = "t", UpdatedAt = Old }] };
+        var project = new LyricsLibrary { Songs = [new Song { Id = "f", Title = "Fundo", Text = "t", Background = "Céu azul", UpdatedAt = Newer }] };
+        ProjectMerge.MergeLyrics(local, project, out _, out var updated, out _);
+        Assert.Equal(1, updated);
+        Assert.Equal("Céu azul", local.Songs[0].Background);
+    }
+
+    [Fact]
     public void MusicaSoDoComputadorContinua() => Assert.Contains(MergeSample().local.Songs, s => s.Id == "c");
 
     [Fact]

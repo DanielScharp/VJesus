@@ -313,7 +313,7 @@ sealed partial class MainForm
         layers = _comp.Layers.Select(l => new
         {
             name = l.Name,
-            active = l.Active,
+            active = _comp.ActiveHere(l), // o que toca de outra aba (ou o fundo da letra) não acende uma célula daqui
             opacity = l.Opacity,
             clips = l.Clips.Select(c => c?.Name),
         }),

@@ -4,13 +4,14 @@
 //   {cena: Destaque}                           cena só deste slide
 //   {estilo: tamanho=110; cor=#FFCC00; ...}    ajustes só deste slide
 //   {fundo: Céu azul}                          fundo só deste slide (nome de um clip do grid)
+//   {fundo: C:\Fundos\ceu.mp4}                 ...ou uma imagem/vídeo do computador (LyricsMedia no C#)
 //   {ma2: Go Executor 1.1} {osc: /x 1} {midi: nota 60}   comandos para outros sistemas ao entrar no ar
 // e dentro do texto: <b> <i> <u> <cor #RRGGBB> <tam 130%> formatam trechos.
 
 export type SlideOverrides = Record<string, string>
 /** actions: "ma2: Go Executor 1.1", "osc: /cue 1", "midi: nota 60" (mandados quando o slide entra no ar) */
 export type Slide = { label: string | null; scene: string | null; overrides: SlideOverrides; text: string; actions: string[]
-  /** fundo só deste slide (nome de um clip do grid); null = o da música */
+  /** fundo só deste slide (nome de um clip do grid ou caminho de imagem/vídeo); null = o da música */
   background: string | null }
 
 /** Tipos de comando para outros sistemas (mesma regra de OutActions.NormalizeKind no C#). */
@@ -220,4 +221,75 @@ export function backgroundChoices(comp: { layers: { clips: ({ kind: string; name
   comp.layers.forEach((l, li) => l.clips.forEach((c) => add(c, comp.decks[comp.currentDeck]?.name ?? `layer ${li + 1}`)))
   comp.decks.forEach((d, di) => { if (di !== comp.currentDeck) d.clips?.forEach((row) => row.forEach((c) => add(c, d.name))) })
   return out
+}
+
+// ---------- fundo que é um arquivo ----------
+
+const MEDIA_EXT = ['.mp4', '.mov', '.m4v', '.mkv', '.avi', '.wmv', '.webm', '.mpg', '.mpeg', '.mxf', '.ts',
+  '.png', '.jpg', '.jpeg', '.bmp', '.webp', '.gif', '.tif', '.tiff']
+
+/** O fundo é uma imagem/vídeo do computador (tem pasta e extensão de mídia)? Senão é o nome de um clip do grid. Mesma regra de LyricsMedia.IsFile. */
+export function isFileBackground(bg: string | null | undefined): boolean {
+  const b = (bg ?? '').trim()
+  if (!b || !/[\\/]/.test(b)) return false
+  const dot = b.lastIndexOf('.')
+  return dot > 0 && MEDIA_EXT.includes(b.slice(dot).toLowerCase())
+}
+
+/** Nome curto para mostrar: o do arquivo (sem pasta) ou o do clip. */
+export function backgroundLabel(bg: string): string {
+  return isFileBackground(bg) ? bg.trim().split(/[\\/]/).pop() ?? bg : bg
+}
+
+// ---------- slides com a mesma letra (refrão que repete) ----------
+
+/** A letra do slide sem formatação, sem maiúsculas e sem pontuação: dois slides com a mesma chave são "a mesma letra". */
+export function lyricKey(text: string): string {
+  return stripTags(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+}
+
+/** Os outros slides com a mesma letra deste (índices). */
+export function sameLyricSlides(slides: Slide[], index: number): number[] {
+  const key = slides[index] ? lyricKey(slides[index].text) : ''
+  if (!key) return []
+  return slides.flatMap((s, i) => (i !== index && lyricKey(s.text) === key ? [i] : []))
+}
+
+/** Grupos de slides com a mesma letra: índice → todos os índices do grupo (só para os que repetem). */
+export function repeatGroups(slides: Slide[]): Map<number, number[]> {
+  const byKey = new Map<string, number[]>()
+  slides.forEach((s, i) => {
+    const k = lyricKey(s.text)
+    if (k) byKey.set(k, [...(byKey.get(k) ?? []), i])
+  })
+  const out = new Map<number, number[]>()
+  for (const group of byKey.values()) if (group.length > 1) for (const i of group) out.set(i, group)
+  return out
+}
+
+/** O slide b já tem a mesma formatação (e, se look, a mesma cena, fundo e ajustes) que a?  */
+export function sameFormatting(a: Slide, b: Slide, look: boolean): boolean {
+  if (a.text.trim() !== b.text.trim()) return false
+  if (!look) return true
+  return (a.scene ?? '') === (b.scene ?? '') && (a.background ?? '') === (b.background ?? '')
+    && JSON.stringify(Object.entries(a.overrides).sort()) === JSON.stringify(Object.entries(b.overrides).sort())
+}
+
+/**
+ * Copia a formatação de <source> para os slides <targets>: o texto formatado (cores, efeitos e tamanhos de trecho) e,
+ * com look, também a cena, o fundo e os ajustes do slide. Rótulo e comandos de luz de cada slide ficam como estão.
+ * O resto da letra não é mexido.
+ */
+export function copyFormatting(text: string, source: Slide, targets: number[], look: boolean): string {
+  const want = new Set(targets)
+  const blocks = splitBlocks(text)
+  let n = -1
+  for (let i = 0; i < blocks.length; i++) {
+    const s = parseBlock(blocks[i])
+    if (s === null) continue
+    if (!want.has(++n)) continue
+    blocks[i] = serializeSlide({ ...s, text: source.text,
+      ...(look ? { scene: source.scene, background: source.background, overrides: { ...source.overrides } } : {}) })
+  }
+  return blocks.map((b) => b.trim()).filter(Boolean).join('\n\n')
 }
