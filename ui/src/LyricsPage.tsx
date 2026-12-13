@@ -194,7 +194,7 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
         ) : song && editingSlide !== null && slides[editingSlide] ? (
           <SlideEditor index={editingSlide} slide={slides[editingSlide]} scenes={scenes} fonts={fonts}
             songSceneName={songScene?.name ?? 'Padrão'} songBackground={song.background ?? null} backgrounds={bgChoices}
-            same={sameLyricSlides(slides, editingSlide)}
+            same={sameLyricSlides(slides, editingSlide)} twins={sameLyricSlides(slides, editingSlide, true)}
             onCancel={() => setEditingSlide(null)}
             onSave={(sl, project, copy) => {
               let text = replaceSlide(song.text, editingSlide, sl)
@@ -289,8 +289,11 @@ export function LyricsPage({ songs, style, scenes, state, fonts, comp, onStyleLo
                           🔁 {group.indexOf(i) + 1}/{group.length}
                         </em>
                       )}
+                      {sl.own && sameLyricSlides(slides, i, true).length > 0 && (
+                        <em className="badge" title="Formatação própria: não recebe nem passa a formatação dos slides com a mesma letra (mude no ✎)">🔒 própria</em>
+                      )}
                       {differs.length > 0 && (
-                        <button className="small edit" title={`Copiar a formatação deste slide (cores, efeitos, cena, fundo e ajustes) para os slides ${differs.map((j) => j + 1).join(', ')}, que têm a mesma letra`}
+                        <button className="small edit" title={`Copiar a formatação deste slide (cores, efeitos, cena, fundo e ajustes) para os slides ${differs.map((j) => j + 1).join(', ')}, que têm a mesma letra. Slides com 🔒 formatação própria não mudam.`}
                           onClick={(e) => {
                             e.stopPropagation()
                             setUndo({ id: song.id, text: song.text })
@@ -529,7 +532,7 @@ function BackgroundSelect({ value, choices, emptyLabel, onChange }: {
   )
 }
 
-function SlideEditor({ index, slide, scenes, fonts, songSceneName, songBackground, backgrounds, same, onSave, onCancel }: {
+function SlideEditor({ index, slide, scenes, fonts, songSceneName, songBackground, backgrounds, same, twins, onSave, onCancel }: {
   index: number
   slide: Slide
   scenes: LyricScene[]
@@ -539,6 +542,8 @@ function SlideEditor({ index, slide, scenes, fonts, songSceneName, songBackgroun
   backgrounds: ReturnType<typeof backgroundChoices>
   /** outros slides com a mesma letra (refrão que repete) */
   same: number[]
+  /** todos os slides com a mesma letra, inclusive os de formatação própria */
+  twins: number[]
   onSave: (s: Slide, project: boolean, copy: { targets: number[]; look: boolean } | null) => void
   onCancel: () => void
 }) {
@@ -547,8 +552,12 @@ function SlideEditor({ index, slide, scenes, fonts, songSceneName, songBackgroun
   const [copySame, setCopySame] = useState(() => { try { return localStorage.getItem('letras.iguais.texto') !== '0' } catch { return true } })
   const [copyLook, setCopyLook] = useState(() => { try { return localStorage.getItem('letras.iguais.tudo') === '1' } catch { return false } })
   const remember = (k: string, v: boolean) => { try { localStorage.setItem(k, v ? '1' : '0') } catch { /* sem armazenamento */ } }
-  const copy = same.length > 0 && copySame ? { targets: same, look: copyLook } : null
-  const sameList = same.map((j) => j + 1).join(', ')
+  // quais dos iguais recebem (dá para desmarcar um, ex.: o último refrão diferente)
+  const [skip, setSkip] = useState<Set<number>>(new Set())
+  const targets = draft.own ? [] : same.filter((j) => !skip.has(j))
+  const copy = targets.length > 0 && copySame ? { targets, look: copyLook } : null
+  const sameList = targets.map((j) => j + 1).join(', ')
+  const ownTwins = twins.filter((j) => !same.includes(j))
   const [color, setColor] = useState('#FFCC00')
   const [animType, setAnimType] = useState('balancar')
   const [animIntensity, setAnimIntensity] = useState(1)
@@ -674,18 +683,42 @@ function SlideEditor({ index, slide, scenes, fonts, songSceneName, songBackgroun
             <option value="nao">Sem caixa</option>
           </select>
         </label>
-        {same.length > 0 && (
+        {twins.length > 0 && (
           <div className="same-lyrics">
-            <h3>🔁 Mesma letra {same.length === 1 ? `do slide ${sameList}` : `dos slides ${sameList}`}</h3>
-            <label className="check">
-              <input type="checkbox" checked={copySame} onChange={(e) => { setCopySame(e.target.checked); remember('letras.iguais.texto', e.target.checked) }} />
-              Aplicar a formatação deste texto (cores, efeitos, tamanhos e fontes dos trechos) {same.length === 1 ? 'nele' : 'neles'} também
+            <h3>🔁 Mesma letra {twins.length === 1 ? `do slide ${twins[0] + 1}` : `dos slides ${twins.map((j) => j + 1).join(', ')}`}</h3>
+            <label className="check" title="Para um slide que repete mas deve ficar diferente (ex.: o último refrão)">
+              <input type="checkbox" checked={!!draft.own} onChange={(e) => setDraft({ ...draft, own: e.target.checked || undefined })} />
+              🔒 Formatação própria: este slide não recebe nem passa a formatação dos iguais
             </label>
-            <label className="check">
-              <input type="checkbox" checked={copySame && copyLook} disabled={!copySame} onChange={(e) => { setCopyLook(e.target.checked); remember('letras.iguais.tudo', e.target.checked) }} />
-              Copiar também a cena, o fundo e os ajustes deste slide
-            </label>
-            <p className="meta">O nome da seção e os comandos de luz de cada slide não mudam. Se você mudar as palavras aqui, elas mudam lá também.</p>
+            {!draft.own && same.length > 0 && (
+              <>
+                <label className="check">
+                  <input type="checkbox" checked={copySame} onChange={(e) => { setCopySame(e.target.checked); remember('letras.iguais.texto', e.target.checked) }} />
+                  Aplicar a formatação deste texto (cores, efeitos, tamanhos e fontes dos trechos) também nos slides:
+                </label>
+                {copySame && (
+                  <span className="row inline same-targets">
+                    {same.map((j) => (
+                      <label key={j} className="check">
+                        <input type="checkbox" checked={!skip.has(j)} onChange={(e) => {
+                          const next = new Set(skip)
+                          if (e.target.checked) next.delete(j); else next.add(j)
+                          setSkip(next)
+                        }} /> {j + 1}
+                      </label>
+                    ))}
+                  </span>
+                )}
+                <label className="check">
+                  <input type="checkbox" checked={copySame && copyLook} disabled={!copySame} onChange={(e) => { setCopyLook(e.target.checked); remember('letras.iguais.tudo', e.target.checked) }} />
+                  Copiar também a cena, o fundo e os ajustes deste slide
+                </label>
+              </>
+            )}
+            <p className="meta">
+              {ownTwins.length > 0 && `${ownTwins.length === 1 ? 'O slide' : 'Os slides'} ${ownTwins.map((j) => j + 1).join(', ')} ${ownTwins.length === 1 ? 'tem' : 'têm'} formatação própria e não muda${ownTwins.length === 1 ? '' : 'm'}. `}
+              O nome da seção e os comandos de luz de cada slide não mudam. Se você mudar as palavras aqui, elas mudam nos marcados também.
+            </p>
           </div>
         )}
         <h3>Ao entrar no ar (luz e outros sistemas)</h3>

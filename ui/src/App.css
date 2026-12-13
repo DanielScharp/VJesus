@@ -348,6 +348,7 @@ label.color input { width: 34px; height: 22px; border: none; padding: 0; backgro
 .slide-options label { grid-template-columns: 140px 10px 1fr; font-size: 12px; }
 .slide-options input.name { margin: 0; }
 .slide-options .same-lyrics { border-left: 3px solid var(--accent); padding: 2px 0 2px 10px; margin: 6px 0; }
+.slide-options .same-lyrics .same-targets { gap: 10px; flex-wrap: wrap; padding-left: 22px; }
 .slide-options .same-lyrics label.check { display: flex; gap: 6px; align-items: center; grid-template-columns: none; }
 .row.inline { margin: 0; align-items: center; }
 .scenes-row select { max-width: 170px; }

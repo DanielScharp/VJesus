@@ -122,4 +122,12 @@ public class LyricsTests
             LyricsMedia.Locate(@"C:\Users\Outro\Drive\Show - mídia\v1.mp4", "proj", Path.Combine("proj", "Show - mídia"), have.Contains));
         Assert.Null(LyricsMedia.Locate(@"C:\x\nada.mp4", "proj", Path.Combine("proj", "Show - mídia"), have.Contains));
     }
+
+    [Fact]
+    public void FormatacaoPropriaNaoApareceNoTelao()
+    {
+        var s = Lyrics.Slides("[Refrão final]\n{iguais: não}\n<cor #FF0000>Santo</cor>")[0];
+        Assert.Equal("<cor #FF0000>Santo</cor>", s.Text);
+        Assert.Equal("Refrão final", s.Label);
+    }
 }
