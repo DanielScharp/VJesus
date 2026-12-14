@@ -177,7 +177,10 @@ sealed unsafe class VideoPlayer : IDisposable
     const int AudioAhead = AudioRate * 2; // 1 s estéreo
     int _audioRead, _audioCount;
 
-    readonly Thread _thread;
+    /// <summary>Leitura do arquivo. Imagem parada: termina depois do primeiro quadro; vinda do cache, nem existe.</summary>
+    readonly Thread? _thread;
+    /// <summary>Imagem parada: o quadro entregue (vai para o cache quando a leitura termina).</summary>
+    VideoFrame? _stillFrame;
     volatile bool _running = true;
 
     // fila de quadros prontos e quadros livres
@@ -289,6 +292,22 @@ sealed unsafe class VideoPlayer : IDisposable
     {
         FilePath = path;
         IsLive = liveDevice;
+        // imagem parada já aberta há pouco: usa o quadro pronto (sem FFmpeg, sem thread, sem memória nova)
+        if (IsStill && StillCache.TryGet(path) is { } cached)
+        {
+            CodecName = cached.CodecName;
+            SourceWidth = cached.SourceWidth;
+            SourceHeight = cached.SourceHeight;
+            Width = TextureWidth = cached.Width;
+            Height = TextureHeight = cached.Height;
+            Color = cached.Color;
+            TextureFormat = cached.TextureFormat;
+            FrameRate = 30;
+            _stream = -1;
+            cached.Frame.Time = 0;
+            _ready.Enqueue(cached.Frame);
+            return;
+        }
         AVFormatContext* fmt = null;
         if (liveDevice && VJApp.Model.NetCamera.IsUrl(path))
         {
@@ -427,7 +446,8 @@ sealed unsafe class VideoPlayer : IDisposable
             }
             framesBytes = stride * rows;
         }
-        for (int i = 0; i < QueueSize; i++) _free.Push(new VideoFrame(framesBytes, stride, rows));
+        // imagem parada: um quadro só (ela é decodificada uma vez e fica parada)
+        for (int i = 0, n = IsStill ? 1 : QueueSize; i < n; i++) _free.Push(new VideoFrame(framesBytes, stride, rows));
 
         if (!IsLive) _audioStream = OpenAudio();
 
@@ -546,6 +566,9 @@ sealed unsafe class VideoPlayer : IDisposable
 
     public void Seek(double seconds)
     {
+        // imagem parada: não há o que buscar, e o único quadro (talvez do cache, dividido com outros players)
+        // não pode voltar para a fila de quadros livres
+        if (IsStill) return;
         lock (_lock)
         {
             seconds = Math.Clamp(seconds, _in, Math.Max(_in, End - 0.001));
@@ -632,7 +655,7 @@ sealed unsafe class VideoPlayer : IDisposable
                 }
                 if (ret < 0 && IsLive) { Thread.Sleep(5); continue; } // câmera sem quadro novo ainda
                 if (_hitOut && ret >= 0) { av_packet_unref(pkt); ret = AVERROR_EOF; } // ponto de saída = fim do trecho
-                if (ret == AVERROR_EOF && IsStill && _stillShown) { Thread.Sleep(100); continue; } // imagem parada: segura o quadro (só acorda para um seek)
+                if (ret == AVERROR_EOF && IsStill && _stillShown) { FinishStill(); return; } // imagem parada: já entregou o quadro
                 if (ret == AVERROR_EOF)
                 {
                     // fim do arquivo: drena o decoder e volta para o início (loop)
@@ -824,7 +847,19 @@ sealed unsafe class VideoPlayer : IDisposable
             else sws_scale(_sws, srcData, srcStride, 0, fh, dstData, dstStride);
         }
         if (slot.CheckGuard() is var over and > 0) ReportOverrun(over, frame, fw, fh);
+        if (IsStill) _stillFrame = slot;
         Publish(slot);
+    }
+
+    /// <summary>
+    /// Imagem parada entregue: guarda o quadro no cache e libera o FFmpeg já (a thread termina em seguida).
+    /// Antes a thread ficava acordando a cada 0,1 s com o arquivo e o decoder abertos enquanto a imagem estava no ar.
+    /// </summary>
+    void FinishStill()
+    {
+        if (_stillFrame is { } f && !_hap)
+            StillCache.Add(FilePath, new StillCache.Entry(f, CodecName, SourceWidth, SourceHeight, Width, Height, Color, TextureFormat));
+        if (_audioThread == null) FreeFFmpeg(); // (imagem não tem som; se tiver, o Dispose libera depois da thread do som)
     }
 
     bool _overrunReported;
@@ -1005,17 +1040,23 @@ sealed unsafe class VideoPlayer : IDisposable
     {
         _running = false;
         lock (_lock) Monitor.PulseAll(_lock);
-        bool stopped = _thread.Join(3000);
+        bool stopped = _thread?.Join(3000) ?? true;
         stopped &= _audioThread?.Join(3000) ?? true;
         // a thread ainda está lendo (computador muito lento, disco travado): liberar a memória do FFmpeg agora
         // derrubaria o programa inteiro. Melhor deixar como está (fica um pouco de memória presa) do que fechar.
         if (!stopped) { VJApp.Program.LogError("vídeo " + Path.GetFileName(FilePath), new TimeoutException("a leitura não parou a tempo; recursos não liberados")); return; }
+        FreeFFmpeg();
+    }
+
+    /// <summary>Fecha o arquivo e libera o FFmpeg (só com as threads de leitura paradas). Pode ser chamado de novo.</summary>
+    void FreeFFmpeg()
+    {
         if (_sws != null) { sws_freeContext(_sws); _sws = null; }
         if (_swFrame != null) { var sf = _swFrame; av_frame_free(&sf); _swFrame = null; }
         if (_swr != null) { var s = _swr; swr_free(&s); _swr = null; }
         if (_codec != null) { var c = _codec; avcodec_free_context(&c); _codec = null; }
         if (_audioCodec != null) { var a = _audioCodec; avcodec_free_context(&a); _audioCodec = null; }
-        var f = _fmt; avformat_close_input(&f); _fmt = null;
+        if (_fmt != null) { var f = _fmt; avformat_close_input(&f); _fmt = null; }
         if (_afmt != null) { var a = _afmt; avformat_close_input(&a); _afmt = null; }
     }
 }
