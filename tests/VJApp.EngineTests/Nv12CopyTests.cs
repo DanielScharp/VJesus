@@ -26,6 +26,6 @@ public class Nv12CopyTests
         Assert.InRange(frame.Pixels[0], 76, 86);
         Assert.InRange(frame.Pixels[uv], 85, 95);      // U
         Assert.InRange(frame.Pixels[uv + 1], 235, 245); // V
-        Assert.InRange(frame.Pixels[^1], 235, 245);     // última linha de cor também
+        Assert.InRange(frame.Pixels[frame.Bytes - 1], 235, 245); // última linha de cor também (antes da folga)
     }
 }
