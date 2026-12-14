@@ -8,15 +8,49 @@ namespace VJApp.Engine;
 /// <summary>
 /// Quadro pronto para subir na GPU: BGRA (vídeo comum) ou blocos DXT/BC (HAP, sem descompactar na CPU).
 /// </summary>
-sealed class VideoFrame(int bytes, int stride, int rows)
+sealed class VideoFrame
 {
-    public readonly byte[] Pixels = new byte[bytes];
+    /// <summary>
+    /// Folga depois da imagem: o FFmpeg escreve nesta memória por fora do .NET. Se ele passar do fim (formato ou
+    /// tamanho de imagem que o conversor trata mal), a escrita cai aqui em vez de estragar a memória vizinha do
+    /// programa, o que derrubava o VJesus inteiro alguns segundos depois ("fechou sem aviso", erro no coreclr.dll).
+    /// </summary>
+    const int GuardMin = 4096;
+    const byte GuardByte = 0xA5;
+
+    public VideoFrame(int bytes, int stride, int rows)
+    {
+        Bytes = bytes;
+        Stride = stride;
+        Rows = rows;
+        // uma linha inteira de folga (o caso mais comum de passar do fim é escrever uma linha a mais)
+        Pixels = new byte[bytes + Math.Max(GuardMin, stride)];
+        Pixels.AsSpan(bytes).Fill(GuardByte);
+    }
+
+    /// <summary>Imagem + folga. Só os primeiros <see cref="Bytes"/> são a imagem.</summary>
+    public readonly byte[] Pixels;
+    /// <summary>Tamanho da imagem em bytes (sem a folga).</summary>
+    public readonly int Bytes;
     /// <summary>Bytes por linha (de pixels ou de blocos 4×4).</summary>
-    public readonly int Stride = stride;
+    public readonly int Stride;
     /// <summary>Linhas (de pixels ou de blocos 4×4).</summary>
-    public readonly int Rows = rows;
+    public readonly int Rows;
     /// <summary>Tempo de apresentação contínuo (cresce a cada volta do loop).</summary>
     public double Time;
+
+    /// <summary>
+    /// Confere se a escrita passou do fim da imagem. Devolve quantos bytes da folga foram mexidos (0 = tudo certo)
+    /// e refaz a folga para a próxima conferência.
+    /// </summary>
+    public int CheckGuard()
+    {
+        var guard = Pixels.AsSpan(Bytes);
+        int last = guard.LastIndexOfAnyExcept(GuardByte);
+        if (last < 0) return 0;
+        guard.Fill(GuardByte);
+        return last + 1;
+    }
 }
 
 /// <summary>
@@ -789,7 +823,24 @@ sealed unsafe class VideoPlayer : IDisposable
             }
             else sws_scale(_sws, srcData, srcStride, 0, fh, dstData, dstStride);
         }
+        if (slot.CheckGuard() is var over and > 0) ReportOverrun(over, frame, fw, fh);
         Publish(slot);
+    }
+
+    bool _overrunReported;
+
+    /// <summary>
+    /// A conversão escreveu além do fim do quadro (a folga segurou, o programa segue). Anota uma vez por arquivo,
+    /// com o formato e o tamanho, para descobrir qual imagem/vídeo provoca isso.
+    /// </summary>
+    void ReportOverrun(int bytes, AVFrame* frame, int fw, int fh)
+    {
+        if (_overrunReported) return;
+        _overrunReported = true;
+        string fmt = ((AVPixelFormat)frame->format).ToString();
+        VJApp.Program.LogError("vídeo " + Path.GetFileName(FilePath), new InvalidOperationException(
+            $"a conversão da imagem escreveu {bytes} bytes além do fim do quadro (contido pela folga): " +
+            $"{CodecName} {fmt} {fw}×{fh} → {(IsNv12 ? "nv12" : "bgra")} {Width}×{Height}"));
     }
 
     /// <summary>Copia um plano de imagem linha por linha (as linhas de origem podem ter sobra no fim).</summary>
@@ -839,7 +890,7 @@ sealed unsafe class VideoPlayer : IDisposable
 
         var slot = AcquireSlot(t);
         if (slot == null) return;
-        if (!HapFrame.Decode(new ReadOnlySpan<byte>(pkt->data, pkt->size), slot.Pixels))
+        if (!HapFrame.Decode(new ReadOnlySpan<byte>(pkt->data, pkt->size), slot.Pixels.AsSpan(0, slot.Bytes)))
         {
             lock (_lock) _free.Push(slot); // pacote corrompido: pula o quadro
             return;
