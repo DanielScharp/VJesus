@@ -542,6 +542,12 @@ float4 PSBlit(VSOut i) : SV_Target
     return float4(Tex0.SampleLevel(LinearClamp, i.uv, 0).rgb, 1);
 }
 
+// cópia reduzida que guarda o canal alfa (envio por link com fundo transparente)
+float4 PSCopy(VSOut i) : SV_Target
+{
+    return Tex0.SampleLevel(LinearClamp, i.uv, 0);
+}
+
 // ---------- ataques (por cima de tudo, antes das telas) ----------
 
 cbuffer AttackParams : register(b3)

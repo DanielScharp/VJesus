@@ -261,6 +261,8 @@ body.learn [data-address].midi-learning { outline: 3px solid #50a0ff; animation:
 .stream-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 3px 0; }
 .stream-row label.check { margin: 0; gap: 6px; min-width: 90px; }
 .stream-row input.name { margin: 0; flex: 1; min-width: 140px; }
+.stream-link { margin: 4px 0 2px; }
+.stream-url { user-select: all; background: #000; padding: 2px 6px; border-radius: 4px; font-size: 12px; word-break: break-all; }
 .stream-layers { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 2px; }
 .stream-layers label.check { margin: 0; }
 .stream-groups, .stream-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; }

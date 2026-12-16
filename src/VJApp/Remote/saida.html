@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VJesus · Envio para o OBS</title>
+<style>
+  /* no OBS: Fontes → + → Navegador, cole este endereço; o fundo é transparente quando o envio é "fundo transparente" */
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: contain; display: block; }
+  #aviso { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #ccc; background: rgba(0,0,0,.7);
+    padding: 10px 16px; border-radius: 8px; font-size: 16px; text-align: center; max-width: 80vw; }
+  #aviso:empty { display: none; }
+</style>
+</head>
+<body>
+<canvas id="tela"></canvas>
+<div id="aviso">Conectando ao VJesus…</div>
+<script>
+  // Cada mensagem é 1 byte (1 = tem transparência) + uma imagem JPEG. Com transparência, a imagem tem
+  // a cor em cima e o alfa (em cinza) embaixo; o WebGL junta os dois. Dentro do OBS os avisos não aparecem
+  // (para nunca entrarem na transmissão); se a conexão cair, a imagem some e a página tenta de novo sozinha.
+  const noObs = !!window.obsstudio
+  const aviso = document.getElementById('aviso'), canvas = document.getElementById('tela')
+  const mostrarAviso = (t) => { aviso.textContent = noObs ? '' : t }
+  mostrarAviso('Conectando ao VJesus…')
+
+  const gl = canvas.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false })
+  let prog, tex, locAlpha
+  if (gl) {
+    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s }
+    prog = gl.createProgram()
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER,
+      'attribute vec2 p; varying vec2 uv; void main(){ uv = vec2(p.x * .5 + .5, .5 - p.y * .5); gl_Position = vec4(p, 0., 1.); }'))
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER,
+      'precision mediump float; uniform sampler2D t; uniform float alfa; varying vec2 uv;' +
+      'void main(){ if (alfa > .5) { vec3 c = texture2D(t, vec2(uv.x, uv.y * .5)).rgb; float a = texture2D(t, vec2(uv.x, .5 + uv.y * .5)).r;' +
+      ' gl_FragColor = vec4(c * a, a); } else gl_FragColor = vec4(texture2D(t, uv).rgb, 1.); }'))
+    gl.linkProgram(prog)
+    gl.useProgram(prog)
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
+    const loc = gl.getAttribLocation(prog, 'p')
+    gl.enableVertexAttribArray(loc)
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
+    locAlpha = gl.getUniformLocation(prog, 'alfa')
+    tex = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+  } else mostrarAviso('Este navegador não tem WebGL. No OBS, ative "Usar aceleração de hardware" nas configurações avançadas.')
+
+  function limpar() { if (gl) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT) } }
+
+  // decodifica um quadro por vez; se chegar outro enquanto decodifica, fica só o mais novo
+  let decodificando = false, proximo = null
+  async function desenhar(buf) {
+    if (decodificando) { proximo = buf; return }
+    decodificando = true
+    try {
+      const alfa = new Uint8Array(buf, 0, 1)[0] === 1
+      const img = await createImageBitmap(new Blob([new Uint8Array(buf, 1)], { type: 'image/jpeg' }))
+      const w = img.width, h = alfa ? img.height / 2 : img.height
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
+      gl.viewport(0, 0, w, h)
+      gl.bindTexture(gl.TEXTURE_2D, tex)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img)
+      img.close()
+      gl.uniform1f(locAlpha, alfa ? 1 : 0)
+      limpar()
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    } catch { /* quadro com problema: espera o próximo */ }
+    decodificando = false
+    if (proximo) { const b = proximo; proximo = null; desenhar(b) }
+  }
+
+  const id = location.pathname.split('/').filter(Boolean)[1] || ''
+  function conectar() {
+    const ws = new WebSocket(`ws://${location.host}/saida/${encodeURIComponent(id)}/ws`)
+    ws.binaryType = 'arraybuffer'
+    let erro = null
+    ws.onmessage = (e) => {
+      if (typeof e.data === 'string') {
+        const m = JSON.parse(e.data)
+        if (m.erro) { erro = m.erro; mostrarAviso(m.erro) }
+        else { mostrarAviso(''); document.title = `VJesus · ${m.nome}` }
+        return
+      }
+      if (gl) desenhar(e.data)
+    }
+    ws.onclose = () => {
+      limpar()
+      if (!erro) mostrarAviso('Sem conexão com o VJesus. Tentando de novo…')
+      setTimeout(conectar, erro ? 5000 : 2000)
+    }
+  }
+  conectar()
+</script>
+</body>
+</html>

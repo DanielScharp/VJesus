@@ -32,6 +32,7 @@ sealed partial class MainForm
         if (_renderer == null) return;
         _renderer.FrameMode = _perf.LowEnd ? "30" : _perf.Fps;
         _renderer.PreviewIntervalMs = _perf.LowEnd ? 200 : 66;
+        _renderer.LinkIntervalMs = _perf.LowEnd ? 66 : 40; // links para o OBS: 15 ou 25 quadros por segundo
         _renderer.LowEnd = _perf.LowEnd;
         _renderer.CompMode = _perf.Comp;
     }

@@ -21,7 +21,7 @@ sealed partial class MainForm
     string? _controlError;
     System.Windows.Forms.Timer? _syncTimer;
 
-    // ---------------- Spout / NDI ----------------
+    // ---------------- Spout / NDI / link ----------------
 
     static string StreamSettingsPath => Path.Combine(AppDataDir, "streaming.json");
     List<StreamSend> _sends = [];
@@ -36,6 +36,7 @@ sealed partial class MainForm
     /// <summary>Liga os eventos dos envios e manda a lista atual para o motor (também quando o motor é recriado).</summary>
     void HookStreaming(Engine.Renderer r)
     {
+        HookLinks(r);
         r.StreamState += ids => BeginInvoke(() => { _sendsActive = ids; SendStreaming(); });
         r.StreamError += (id, msg) => BeginInvoke(() =>
         {
@@ -43,13 +44,17 @@ sealed partial class MainForm
             if (send != null) send.Enabled = false;
             SaveStreamSettings();
             SendStreaming();
-            Send(new { type = "error", message = $"{(send?.Protocol == "ndi" ? "NDI" : "Spout")} \"{send?.Name}\": {msg}" });
+            UpdateLinks();
+            Send(new { type = "error", message = $"{ProtocolLabel(send?.Protocol)} \"{send?.Name}\": {msg}" });
         });
+        r.LinkIntervalMs = _perf.LowEnd ? 66 : 40;
         r.SetStreaming(StreamSpecs());
     }
 
+    static string ProtocolLabel(string? protocol) => protocol switch { StreamSend.Ndi => "NDI", StreamSend.Link => "Link", _ => "Spout" };
+
     Engine.StreamSendSpec[] StreamSpecs() => [.. _sends.Where(s => s.Enabled).Select(s => new Engine.StreamSendSpec(
-        s.Id, s.Protocol == "ndi", s.Name,
+        s.Id, s.Protocol switch { StreamSend.Ndi => Engine.StreamProtocol.Ndi, StreamSend.Link => Engine.StreamProtocol.Link, _ => Engine.StreamProtocol.Spout }, s.Name,
         s.Source switch { StreamSend.SourceLyrics => Engine.StreamSource.Lyrics, StreamSend.SourceLayers => Engine.StreamSource.Layers, _ => Engine.StreamSource.All },
         [.. s.Layers], s.Transparent))];
 
@@ -59,6 +64,7 @@ sealed partial class MainForm
         try { list = sends.Deserialize<List<StreamSend>>(JsonRead); } catch { }
         _sends = StreamSettings.Normalize(list, _comp.Layers.Count);
         SaveStreamSettings();
+        UpdateLinks();
         _renderer?.SetStreaming(StreamSpecs());
         SendStreaming();
     }
@@ -79,9 +85,19 @@ sealed partial class MainForm
         {
             id = s.Id, enabled = s.Enabled, protocol = s.Protocol, name = s.Name, source = s.Source,
             layers = s.Layers, transparent = s.Transparent, active = _sendsActive.Contains(s.Id),
+            url = s.Protocol == StreamSend.Link ? _remote?.LinkUrl(s.Id) : null,
         }),
+        // tamanho da imagem dos links (para a fonte Navegador do OBS ficar do mesmo tamanho)
+        linkSize = LinkSizeForUi(),
         ndiAvailable = Engine.NdiSender.FindRuntime() != null,
     });
+
+    int[]? LinkSizeForUi()
+    {
+        if (_renderer is not { } r) return null;
+        var (w, h) = Engine.Renderer.LinkSize(r.RenderWidth, r.RenderHeight);
+        return [w, h];
+    }
 
     async void StartControl()
     {
@@ -110,6 +126,8 @@ sealed partial class MainForm
         catch (Exception ex) { problems.Add($"Controle remoto na porta {RemotePort}: {ex.Message}"); }
         await StartPhoneCameras();
 
+        UpdateLinks();
+        SendStreaming(); // os links só têm endereço depois que o servidor web liga
         if (_midi != null) _midi.IgnoreDevice = _outSettings.MidiDevice;
         _remoteState = RemoteState();
         _controlError = problems.Count > 0 ? string.Join(" · ", problems) : null;

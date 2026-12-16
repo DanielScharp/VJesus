@@ -114,14 +114,16 @@ export type OutSettings = {
 }
 export type OutInfo = { settings: OutSettings; ma2Status: string; midiOutputs: string[]; log: { time: string; text: string; error: boolean }[] }
 
-/** Um envio Spout/NDI: tudo (igual ao telão), só a letra ou as layers marcadas. */
+/** Um envio Spout/NDI/link: tudo (igual ao telão), só a letra ou as layers marcadas. */
 export type StreamSend = {
-  id: string; enabled: boolean; protocol: 'spout' | 'ndi'; name: string
+  id: string; enabled: boolean; protocol: 'spout' | 'ndi' | 'link'; name: string
   source: 'all' | 'lyrics' | 'layers'; layers: number[]; transparent: boolean
   /** no ar agora (só vem do app) */
   active?: boolean
+  /** endereço do envio por link (só vem do app; null com o servidor web desligado) */
+  url?: string | null
 }
-export type StreamingInfo = { sends: StreamSend[]; ndiAvailable: boolean }
+export type StreamingInfo = { sends: StreamSend[]; ndiAvailable: boolean; linkSize?: [number, number] | null }
 
 export type Song = { id: string; title: string; artist: string; text: string; sceneId?: string | null; updatedAt?: string; kinetic?: SongKinetic | null
   /** fundo da música inteira: nome de um clip do grid ou caminho de uma imagem/vídeo (null = o que estiver no grid) */

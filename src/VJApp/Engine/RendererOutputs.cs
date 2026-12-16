@@ -54,7 +54,7 @@ partial class Renderer
     readonly List<OutputTarget> _outputs = [];
     IDXGIFactory2? _factory;
     ID3D11VertexShader? _vsSlice;
-    ID3D11PixelShader? _psSlice, _psMask, _psBlit;
+    ID3D11PixelShader? _psSlice, _psMask, _psBlit, _psCopy;
     ID3D11InputLayout? _sliceLayout;
     PreviewChannel? _mainPreview, _stagePreview;
     readonly RenderTexture?[] _stageComp = new RenderTexture?[2];
@@ -133,6 +133,7 @@ partial class Renderer
         _psSlice = _device.CreatePixelShader(ShaderCache.Compile(src, "PSSlice", path, _psProfile).Span);
         _psMask = _device.CreatePixelShader(ShaderCache.Compile(src, "PSMask", path, _psProfile).Span);
         _psBlit = _device.CreatePixelShader(ShaderCache.Compile(src, "PSBlit", path, _psProfile).Span);
+        _psCopy = _device.CreatePixelShader(ShaderCache.Compile(src, "PSCopy", path, _psProfile).Span);
         _sliceLayout = _device.CreateInputLayout(
         [
             new InputElementDescription("POSITION", 0, Format.R32G32_Float, 0, 0),
@@ -377,6 +378,7 @@ partial class Renderer
         foreach (var t in _stageComp) t?.Dispose();
         _sliceLayout?.Dispose();
         _psBlit?.Dispose();
+        _psCopy?.Dispose();
         _psMask?.Dispose();
         _psSlice?.Dispose();
         _vsSlice?.Dispose();
