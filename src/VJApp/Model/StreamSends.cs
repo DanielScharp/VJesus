@@ -3,16 +3,18 @@ using System.Text.Json;
 namespace VJApp.Model;
 
 /// <summary>
-/// Um envio de imagem para outro programa (OBS, vMix, outro VJesus): por Spout (mesmo PC) ou NDI (rede).
+/// Um envio de imagem para outro programa (OBS, vMix, outro VJesus): por Spout (mesmo PC), NDI (rede)
+/// ou link (endereço que o OBS abre como fonte "Navegador", sem instalar plugin).
 /// Cada envio escolhe o que manda: tudo (igual ao telão), só a letra ou só as layers marcadas.
 /// </summary>
 sealed class StreamSend
 {
     public const string SourceAll = "all", SourceLyrics = "lyrics", SourceLayers = "layers";
+    public const string Spout = "spout", Ndi = "ndi", Link = "link";
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
     public bool Enabled { get; set; } = true;
-    /// <summary>"spout" ou "ndi".</summary>
+    /// <summary>"spout", "ndi" ou "link".</summary>
     public string Protocol { get; set; } = "spout";
     /// <summary>Nome que aparece no OBS (único por protocolo).</summary>
     public string Name { get; set; } = "VJesus";
@@ -27,7 +29,7 @@ sealed class StreamSend
 /// <summary>Os envios salvos em streaming.json. Lê também o formato antigo (um Spout e um NDI da composição).</summary>
 sealed class StreamSettings
 {
-    /// <summary>Limite de envios: cada um a mais custa uma composição e, no NDI, uma leitura da placa de vídeo.</summary>
+    /// <summary>Limite de envios: cada um a mais custa uma composição e, no NDI e no link, uma leitura da placa de vídeo.</summary>
     public const int MaxSends = 6;
 
     /// <summary>Formato antigo: nome do sender Spout da composição (null = desligado).</summary>
@@ -70,7 +72,7 @@ sealed class StreamSettings
         foreach (var s in sends ?? [])
         {
             if (s == null || result.Count >= MaxSends) continue;
-            string protocol = s.Protocol?.ToLowerInvariant() == "ndi" ? "ndi" : "spout";
+            string protocol = s.Protocol?.ToLowerInvariant() switch { StreamSend.Ndi => StreamSend.Ndi, StreamSend.Link => StreamSend.Link, _ => StreamSend.Spout };
             string source = s.Source is StreamSend.SourceLyrics or StreamSend.SourceLayers ? s.Source : StreamSend.SourceAll;
             string baseName = string.IsNullOrWhiteSpace(s.Name) ? "VJesus" : s.Name.Trim();
             if (baseName.Length > 60) baseName = baseName[..60];

@@ -66,6 +66,19 @@ public class StreamSendsTests : TempDirTest
     }
 
     [Fact]
+    public void EnvioPorLinkMantemProtocoloENomeProprio()
+    {
+        var s = StreamSettings.Normalize([
+            new StreamSend { Protocol = "Link", Source = "lyrics", Transparent = true, Name = "VJesus" },
+            new StreamSend { Protocol = "spout", Name = "VJesus" },
+            new StreamSend { Protocol = "link", Name = "VJesus" },
+        ]);
+        Assert.Equal(new[] { "link", "spout", "link" }, s.Select(x => x.Protocol));
+        Assert.Equal(new[] { "VJesus", "VJesus", "VJesus 2" }, s.Select(x => x.Name));
+        Assert.True(s[0].Transparent);
+    }
+
+    [Fact]
     public void LimitaQuantidadeEIdsRepetidos()
     {
         var many = Enumerable.Range(0, 10).Select(i => new StreamSend { Id = "x", Name = $"E{i}" });

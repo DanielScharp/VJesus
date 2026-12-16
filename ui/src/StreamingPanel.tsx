@@ -18,8 +18,29 @@ function freeName(sends: StreamSend[], protocol: StreamSend['protocol'], base: s
   for (let n = 2; ; n++) if (!used.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`
 }
 
+/** Endereço do envio por link, para colar no OBS (fonte Navegador), com botão de copiar. */
+function LinkBox({ url, size }: { url: string | null | undefined; size: [number, number] | null | undefined }) {
+  const [copied, setCopied] = useState(false)
+  if (!url) return <p className="meta warn">O link precisa do servidor web do VJesus (porta 8080), que não ligou. Veja o aviso em Celular e rede.</p>
+  const copy = () => navigator.clipboard?.writeText(url).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})
+  return (
+    <div className="stream-link">
+      <div className="stream-row">
+        <code className="stream-url" title="Endereço deste envio">{url}</code>
+        <button className="small" onClick={copy}>{copied ? 'Copiado ✓' : 'Copiar link'}</button>
+        <a className="small" href={url} target="_blank" rel="noreferrer" title="Abrir no navegador para conferir">Abrir</a>
+      </div>
+      <p className="meta">
+        No OBS: <b>Fontes → + → Navegador</b>, cole o link{size ? <>, largura <b>{size[0]}</b> e altura <b>{size[1]}</b></> : null}.
+        Funciona no mesmo PC e em outro computador da mesma rede. Só gasta processamento enquanto o OBS está com o link aberto.
+      </p>
+    </div>
+  )
+}
+
 /**
- * Envios Spout (outros programas no mesmo PC, ex.: OBS com o plugin Spout2) e NDI (pela rede).
+ * Envios Spout (outros programas no mesmo PC, ex.: OBS com o plugin Spout2), NDI (pela rede) e link
+ * (endereço que o OBS abre como fonte Navegador, sem plugin).
  * Cada envio escolhe o que manda: tudo, só a letra (com fundo transparente) ou as layers marcadas.
  */
 export function StreamingPanel({ info, layerNames, groups }: { info: StreamingInfo; layerNames: string[]; groups: LayerGroup[] }) {
@@ -28,7 +49,7 @@ export function StreamingPanel({ info, layerNames, groups }: { info: StreamingIn
   useEffect(() => setNames({}), [info])
   const sends = info.sends
 
-  const apply = (list: StreamSend[]) => send({ type: 'setStreaming', sends: list.map((s) => ({ ...s, active: undefined })) })
+  const apply = (list: StreamSend[]) => send({ type: 'setStreaming', sends: list.map((s) => ({ ...s, active: undefined, url: undefined })) })
   const patch = (id: string, p: Partial<StreamSend>) => apply(sends.map((s) => (s.id === id ? { ...s, ...p } : s)))
   const add = (source: StreamSend['source']) => {
     const protocol: StreamSend['protocol'] = 'spout'
@@ -42,7 +63,7 @@ export function StreamingPanel({ info, layerNames, groups }: { info: StreamingIn
 
   return (
     <section className="streaming">
-      <h2>Spout e NDI</h2>
+      <h2>Envios para o OBS: Spout, NDI e link</h2>
       <p className="meta">
         Mande a imagem do VJesus para o OBS, vMix ou outro programa. Pode ter vários envios ao mesmo tempo,
         por exemplo um só com a letra (fundo transparente) e outro com a tela sem a letra.
@@ -60,12 +81,13 @@ export function StreamingPanel({ info, layerNames, groups }: { info: StreamingIn
                   onChange={(e) => patch(s.id, { enabled: e.target.checked })} />
                 {s.enabled ? (s.active ? 'No ar' : 'Ligando…') : 'Desligado'}
               </label>
-              <select value={s.protocol} title="Spout: OBS no mesmo computador, sem atraso. NDI: outro computador pela rede, 30 fps."
+              <select value={s.protocol} title="Spout: OBS no mesmo computador, sem atraso. NDI: outro computador pela rede, 30 fps. Link: o OBS abre um endereço como fonte Navegador, sem plugin (até 25 fps)."
                 onChange={(e) => patch(s.id, { protocol: e.target.value as StreamSend['protocol'] })}>
                 <option value="spout">Spout (mesmo PC)</option>
                 <option value="ndi" disabled={!info.ndiAvailable}>NDI (rede)</option>
+                <option value="link">Link (fonte Navegador)</option>
               </select>
-              <input className="name" value={names[s.id] ?? s.name} title="Nome que aparece no OBS"
+              <input className="name" value={names[s.id] ?? s.name} title={s.protocol === 'link' ? 'Nome só para você reconhecer este envio' : 'Nome que aparece no OBS'}
                 onChange={(e) => setNames({ ...names, [s.id]: e.target.value })}
                 onBlur={() => names[s.id] !== undefined && names[s.id] !== s.name && patch(s.id, { name: names[s.id] })}
                 onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
@@ -91,6 +113,7 @@ export function StreamingPanel({ info, layerNames, groups }: { info: StreamingIn
                 </label>
               )}
             </div>
+            {s.protocol === 'link' && s.enabled && <LinkBox url={s.url} size={info.linkSize} />}
             {s.source === 'layers' && (
               <div className="stream-layers">
                 {layerNames.map((_, i) => (
@@ -127,7 +150,8 @@ export function StreamingPanel({ info, layerNames, groups }: { info: StreamingIn
         {info.ndiAvailable
           ? 'Spout: mesmo PC, sem atraso e quase sem custo (no OBS, plugin “Spout2 Capture”). NDI: pela rede, 30 fps (plugin DistroAV / obs-ndi). '
           : 'Para NDI, instale o NDI Tools ou NDI Runtime (gratuito, ndi.video/tools) e reabra o app. '}
-        Em computador fraco, prefira Spout: cada envio NDI copia a imagem da placa de vídeo para o processador.
+        Link: sem instalar nada no OBS, mas com um pouco de atraso e até 25 fps (15 no modo computador fraco).
+        Em computador fraco, prefira Spout: cada envio NDI ou link copia a imagem da placa de vídeo para o processador.
         “Só a letra” e “Layers escolhidas” montam uma imagem a mais só enquanto estão ligados.
       </p>
     </section>

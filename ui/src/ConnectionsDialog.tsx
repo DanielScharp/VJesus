@@ -25,7 +25,7 @@ const GROUPS: { title: string; hint: string; tabs: [Tab, string, string][] }[] =
     tabs: [
       ['ma2', 'grandMA2', 'Slides e clips chamando executores da mesa de luz'],
       ['oscmidi', 'OSC e MIDI', 'Slides e clips mandando OSC ou MIDI'],
-      ['stream', 'Spout e NDI', 'A imagem do VJesus para o OBS e outros programas: tudo, só a letra (fundo transparente) ou layers escolhidas'],
+      ['stream', 'OBS (Spout, NDI, link)', 'A imagem do VJesus para o OBS e outros programas, por Spout, NDI ou link: tudo, só a letra (fundo transparente) ou layers escolhidas'],
     ],
   },
 ]
